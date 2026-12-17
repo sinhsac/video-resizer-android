@@ -7,8 +7,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Log
+import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -18,12 +20,15 @@ import java.io.IOException
 
 data class SavedOutput(
     val uriString: String,
-    val displayName: String
+    val displayName: String,
+    val locationLabel: String,
+    val usedFallback: Boolean = false
 )
 
 object OutputStorageUtil {
 
     private const val TAG = "OutputStorageUtil"
+    const val DEFAULT_FOLDER_LABEL = "Movies/VideoResizer"
     private const val OUTPUT_SUBFOLDER = "VideoResizer"
     private const val COPY_BUFFER_SIZE = 64 * 1024
     private const val MIN_REQUIRED_FREE_BYTES = 50L * 1024L * 1024L // 50 MB safety cushion
@@ -64,13 +69,48 @@ object OutputStorageUtil {
     }
 
     /**
-     * Copies a completed temp MP4 file into the public Gallery (Movies/VideoResizer).
-     * Uses MediaStore Scoped Storage on Android 10+ and public Movies (or app Movies fallback) on Android 8-9.
+     * Resolves a human-readable label for a SAF tree URI (e.g., "Movies/Resized" or "Download").
      */
-    suspend fun saveVideoToGallery(
+    fun resolveTreeFolderLabel(context: Context, treeUri: Uri): String {
+        try {
+            val docId = DocumentsContract.getTreeDocumentId(treeUri)
+            if (!docId.isNullOrBlank()) {
+                val cleaned = docId.substringAfter(':', docId).trim('/')
+                if (cleaned.isNotBlank()) return cleaned
+            }
+        } catch (_: Throwable) {
+        }
+        return try {
+            DocumentFile.fromTreeUri(context, treeUri)?.name?.takeIf { it.isNotBlank() }
+                ?: "Thư mục đã chọn"
+        } catch (_: Throwable) {
+            "Thư mục đã chọn"
+        }
+    }
+
+    /**
+     * Checks whether a persisted custom output folder URI is still accessible and writable.
+     */
+    fun isTreeWritable(context: Context, treeUriString: String?): Boolean {
+        if (treeUriString.isNullOrBlank()) return false
+        return try {
+            val doc = DocumentFile.fromTreeUri(context, Uri.parse(treeUriString))
+            doc != null && doc.exists() && doc.isDirectory && doc.canWrite()
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Saves [tempFile] into the user's chosen output folder ([customOutputTreeUri]) if configured
+     * and accessible; otherwise saves to default Gallery folder (Movies/VideoResizer).
+     */
+    suspend fun saveVideo(
         context: Context,
         tempFile: File,
-        desiredFileName: String
+        desiredFileName: String,
+        customOutputTreeUri: String?,
+        customFolderLabel: String?
     ): SavedOutput = withContext(Dispatchers.IO) {
         if (!tempFile.exists() || tempFile.length() <= 0L) {
             throw IOException("File tạm không tồn tại hoặc bị rỗng")
@@ -82,7 +122,76 @@ object OutputStorageUtil {
             "$desiredFileName.mp4"
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (!customOutputTreeUri.isNullOrBlank()) {
+            try {
+                return@withContext saveToCustomTree(
+                    context = context,
+                    tempFile = tempFile,
+                    fileName = finalName,
+                    treeUri = Uri.parse(customOutputTreeUri),
+                    folderLabel = customFolderLabel
+                )
+            } catch (t: Throwable) {
+                Log.w(TAG, "Custom output folder write failed; falling back to default Movies/VideoResizer", t)
+                val fallback = saveVideoToDefaultGallery(context, tempFile, finalName)
+                return@withContext fallback.copy(usedFallback = true)
+            }
+        }
+
+        saveVideoToDefaultGallery(context, tempFile, finalName)
+    }
+
+    private fun saveToCustomTree(
+        context: Context,
+        tempFile: File,
+        fileName: String,
+        treeUri: Uri,
+        folderLabel: String?
+    ): SavedOutput {
+        val tree = DocumentFile.fromTreeUri(context, treeUri)
+            ?: throw IOException("Không thể truy cập thư mục đích đã chọn")
+        if (!tree.exists() || !tree.isDirectory || !tree.canWrite()) {
+            throw IOException("Thư mục đích không còn tồn tại hoặc mất quyền ghi")
+        }
+
+        val nameWithoutExt = fileName.removeSuffix(".mp4").removeSuffix(".MP4")
+        val created = tree.createFile("video/mp4", nameWithoutExt)
+            ?: throw IOException("Không thể tạo file mới trong thư mục đích")
+
+        try {
+            context.contentResolver.openOutputStream(created.uri)?.use { out ->
+                FileInputStream(tempFile).use { input ->
+                    val buffer = ByteArray(COPY_BUFFER_SIZE)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        out.write(buffer, 0, read)
+                    }
+                    out.flush()
+                }
+            } ?: throw IOException("Không thể mở luồng ghi vào thư mục đích")
+
+            return SavedOutput(
+                uriString = created.uri.toString(),
+                displayName = created.name ?: fileName,
+                locationLabel = folderLabel?.takeIf { it.isNotBlank() } ?: resolveTreeFolderLabel(context, treeUri),
+                usedFallback = false
+            )
+        } catch (t: Throwable) {
+            try {
+                created.delete()
+            } catch (_: Throwable) {
+            }
+            throw t
+        }
+    }
+
+    private fun saveVideoToDefaultGallery(
+        context: Context,
+        tempFile: File,
+        finalName: String
+    ): SavedOutput {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             saveViaMediaStore(context, tempFile, finalName)
         } else {
             saveLegacy(context, tempFile, finalName)
@@ -126,7 +235,11 @@ object OutputStorageUtil {
             }
             resolver.update(uri, doneValues, null, null)
 
-            return SavedOutput(uriString = uri.toString(), displayName = fileName)
+            return SavedOutput(
+                uriString = uri.toString(),
+                displayName = fileName,
+                locationLabel = DEFAULT_FOLDER_LABEL
+            )
         } catch (t: Throwable) {
             try {
                 resolver.delete(uri, null, null)
@@ -182,7 +295,8 @@ object OutputStorageUtil {
             )
             return SavedOutput(
                 uriString = Uri.fromFile(fallbackFile).toString(),
-                displayName = fallbackFile.name
+                displayName = fallbackFile.name,
+                locationLabel = DEFAULT_FOLDER_LABEL
             )
         }
 
@@ -195,7 +309,8 @@ object OutputStorageUtil {
 
         return SavedOutput(
             uriString = Uri.fromFile(destFile).toString(),
-            displayName = destFile.name
+            displayName = destFile.name,
+            locationLabel = DEFAULT_FOLDER_LABEL
         )
     }
 

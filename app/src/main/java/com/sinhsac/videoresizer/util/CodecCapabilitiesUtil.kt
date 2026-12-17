@@ -5,6 +5,7 @@ import android.media.MediaFormat
 import android.util.Log
 import com.sinhsac.videoresizer.model.AspectRatioPreset
 import com.sinhsac.videoresizer.model.ResizeMode
+import com.sinhsac.videoresizer.model.TargetSpec
 
 object CodecCapabilitiesUtil {
 
@@ -69,23 +70,35 @@ object CodecCapabilitiesUtil {
         return computed
     }
 
+    fun calculateSafeTargetSize(
+        displayWidth: Int,
+        displayHeight: Int,
+        preset: AspectRatioPreset,
+        mode: ResizeMode
+    ): VideoSize = calculateSafeTargetSize(
+        displayWidth = displayWidth,
+        displayHeight = displayHeight,
+        targetSpec = TargetSpec.Preset(preset),
+        mode = mode
+    )
+
     /**
-     * Computes maximum resolution for the given video and preset, and verifies
+     * Computes target resolution for the given video and [targetSpec], and verifies
      * against device AVC encoder VideoCapabilities.isSizeSupported so MediaCodec
      * never fails with unsupported resolution errors.
      */
     fun calculateSafeTargetSize(
         displayWidth: Int,
         displayHeight: Int,
-        preset: AspectRatioPreset,
+        targetSpec: TargetSpec,
         mode: ResizeMode
     ): VideoSize {
         val limits = getAvcEncoderLimits()
         val align = maxOf(limits.widthAlignment, limits.heightAlignment, 2)
-        var candidate = DimensionCalculator.calculateMaxDimensions(
+        var candidate = DimensionCalculator.calculateForTarget(
             displayWidth = displayWidth,
             displayHeight = displayHeight,
-            preset = preset,
+            targetSpec = targetSpec,
             mode = mode,
             maxEncoderWidth = limits.maxWidth,
             maxEncoderHeight = limits.maxHeight,
@@ -96,7 +109,7 @@ object CodecCapabilitiesUtil {
             return candidate
         }
 
-        // Step down gracefully while preserving exact aspect ratio until supported
+        // Step down gracefully while preserving aspect ratio until supported
         val fallbackEdges = intArrayOf(2560, 1920, 1600, 1280, 960, 720)
         for (edge in fallbackEdges) {
             val scaled = DimensionCalculator.scaleDownToMaxEdge(candidate, edge, align)

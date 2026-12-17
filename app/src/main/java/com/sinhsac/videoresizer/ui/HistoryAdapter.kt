@@ -34,9 +34,10 @@ class HistoryAdapter(
 
         fun bind(record: ProcessedVideoEntity) {
             val modeLabel = ResizeMode.fromId(record.resizeMode).label
+            val targetLabel = FormatUtil.formatTargetStorageIdForDisplay(record.targetAspectRatioId)
             binding.tvHistoryFileName.text = record.sourceFileName
             binding.tvHistoryResolution.text =
-                "${record.sourceWidth}×${record.sourceHeight} → ${record.targetWidth}×${record.targetHeight} (${record.targetAspectRatioId} • $modeLabel)"
+                "${record.sourceWidth}×${record.sourceHeight} → ${record.targetWidth}×${record.targetHeight} ($targetLabel • $modeLabel)"
             binding.tvHistoryHash.text = "SHA-256: ${record.sourceHash.take(24)}..."
             binding.tvHistoryMeta.text =
                 "${record.outputFileName} • ${FormatUtil.formatTimestamp(record.processedAt)}"

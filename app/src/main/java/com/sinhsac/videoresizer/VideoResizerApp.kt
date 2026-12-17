@@ -5,6 +5,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
+import androidx.appcompat.app.AppCompatDelegate
+import com.sinhsac.videoresizer.engine.BatchQueueManager
 import com.sinhsac.videoresizer.util.OutputStorageUtil
 
 class VideoResizerApp : Application() {
@@ -16,6 +18,9 @@ class VideoResizerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Force crisp Light theme regardless of device system Dark Mode setting
+        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
+        BatchQueueManager.initFromPreferences(this)
         createNotificationChannels()
         OutputStorageUtil.cleanupStaleTempFiles(this)
     }

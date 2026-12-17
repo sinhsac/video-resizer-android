@@ -1,28 +1,25 @@
 # Video Resizer Android
 
-Ứng dụng Android giúp **sửa tỷ lệ khung hình & resize video hàng loạt**, giữ tối đa độ phân giải, chống crash và tự động bỏ qua file đã xử lý nhờ **SHA-256 Hash + Room SQLite Database**.
+Ứng dụng Android giao diện sáng hiện đại giúp **sửa tỷ lệ khung hình & resize video hàng loạt**, hỗ trợ chọn thư mục đích (tự nhớ cho các lần sau), selectbox chọn kích thước hoặc tự nhập, giữ tối đa độ phân giải, chống crash và tự động bỏ qua file đã xử lý nhờ **SHA-256 Hash + Room SQLite Database**.
 
 ## Tính năng chính
 
-- **Sửa video bị ép khung (ví dụ 16:9 bị biến thành vuông 1:1) & định dạng phổ biến:**
-  - Các tỷ lệ đích phổ biến: `16:9` (mặc định), `9:16` (TikTok/Reels), `4:3`, `3:4`, `4:5` (Instagram), `1:1`, `21:9` (Cinema), `2:3`.
-  - 3 chế độ xử lý:
-    - **Sửa tỷ lệ (Kéo khung — mặc định):** kéo khớp tỷ lệ đích, không cắt hình, không viền đen — tối ưu cho video đáng lẽ 16:9 nhưng bị ép thành vuông.
-    - **Vừa khung (Viền đen):** giữ nguyên tỷ lệ nội dung gốc và thêm viền đen.
-    - **Cắt vừa khung:** cắt giữa cho khớp tỷ lệ đích mà không làm méo hình.
-- **Giữ tối đa kích thước (Max Resolution):**
-  - Ví dụ video vuông `1080×1080` chuyển sang `16:9` → xuất ra **`1920×1080`** (giữ nguyên chiều cao 1080p, mở rộng chiều ngang, không làm giảm nét).
-  - Tự động đọc giới hạn phần cứng encoder (`MediaCodecList`) và căn chẵn kích thước để đảm bảo không bao giờ crash codec.
+- **SelectBox kích thước & tự nhập linh hoạt:**
+  - Chọn nhanh các tỷ lệ đích phổ biến (giữ tối đa độ phân giải): `16:9` *(mặc định — sửa video 16:9 bị ép thành vuông)*, `9:16` (TikTok/Reels), `4:3`, `3:4`, `4:5` (Instagram), `1:1`, `21:9` (Cinema), `2:3`.
+  - **Tự nhập kích thước (Rộng × Cao px)** trực tiếp (ví dụ `1920 × 1080`) hoặc **Tự nhập tỷ lệ** (ví dụ `16 : 10`).
+  - 3 chế độ xử lý: **Sửa tỷ lệ (Kéo khung — mặc định)**, **Vừa khung (Viền đen)**, và **Cắt vừa khung**.
+- **Chọn thư mục đích & tự động lưu nhớ:**
+  - Cho phép chọn bất kỳ thư mục lưu kết quả nào trên máy (SAF) và tự động ghi nhớ cho các lần mở app sau (có nút đặt lại về mặc định `Movies/VideoResizer`).
+- **Giao diện sáng (Light Mode):**
+  - Thiết kế Material 3 tông sáng rõ ràng, không bị đảo màu bởi Dark Mode hệ thống.
 - **Resize hàng loạt ổn định, tránh crash:**
-  - Chọn nhiều video cùng lúc hoặc chọn cả thư mục qua Storage Access Framework (SAF).
+  - Chọn nhiều video cùng lúc hoặc quét cả thư mục nguồn qua Storage Access Framework (SAF).
   - Xử lý tuần tự trong **Foreground Service** (kèm thông báo tiến trình & nút Dừng) dùng **AndroidX Media3 Transformer** tăng tốc phần cứng.
-  - Tự động kiểm tra dung lượng trống, tự động hạ độ phân giải fallback an toàn nếu codec thiết bị từ chối độ phân giải quá cao, tự động dọn file tạm.
-  - Xuất video thành phẩm thẳng vào Thư viện (`Movies/VideoResizer/`).
+  - Tự động đọc giới hạn phần cứng encoder (`MediaCodecList`), kiểm tra dung lượng trống, tự động hạ độ phân giải fallback nếu codec từ chối và dọn file tạm.
 - **Tránh làm lại file bằng Hash SHA-256 + Database (Room):**
-  - Tính mã **SHA-256 dạng streaming** (chỉ tốn ~64KB RAM kể cả với file video nhiều GB).
-  - Lưu `(sourceHash, targetAspectRatio, resizeMode)` trong cơ sở dữ liệu SQLite (Room).
-  - Nếu chọn lại file đã xử lý (kể cả khi đã đổi tên hoặc copy sang thư mục khác) cùng tỷ lệ & chế độ, app tự động **bỏ qua** và liên kết thẳng tới file đầu ra cũ.
-  - Có tab **Lịch sử (Hash DB)** để xem lại, mở phát hoặc xóa từng bản ghi nếu muốn xử lý lại.
+  - Tính mã **SHA-256 dạng streaming** (~64KB RAM kể cả với file video nhiều GB).
+  - Lưu `(sourceHash, targetSpec, resizeMode)` trong Room SQLite để tự động bỏ qua các file đã xử lý trùng lặp.
+  - Tab **Lịch sử (Hash DB)** cho phép xem lại, mở phát hoặc xóa từng bản ghi để xử lý lại.
 
 ## Tải APK (Build tự động theo Commit + QR Code)
 

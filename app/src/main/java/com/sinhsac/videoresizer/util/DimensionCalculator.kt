@@ -2,6 +2,7 @@ package com.sinhsac.videoresizer.util
 
 import com.sinhsac.videoresizer.model.AspectRatioPreset
 import com.sinhsac.videoresizer.model.ResizeMode
+import com.sinhsac.videoresizer.model.TargetSpec
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -30,9 +31,7 @@ object DimensionCalculator {
     }
 
     /**
-     * Computes target (width, height) that maximizes preserved resolution for the chosen
-     * destination aspect ratio and resize mode, while staying strictly within hardware encoder
-     * bounds and even-pixel alignment required by H.264/HEVC codecs.
+     * Convenience overload for [AspectRatioPreset].
      */
     fun calculateMaxDimensions(
         displayWidth: Int,
@@ -42,44 +41,79 @@ object DimensionCalculator {
         maxEncoderWidth: Int = DEFAULT_MAX_WIDTH,
         maxEncoderHeight: Int = DEFAULT_MAX_HEIGHT,
         alignment: Int = 2
+    ): VideoSize = calculateForTarget(
+        displayWidth = displayWidth,
+        displayHeight = displayHeight,
+        targetSpec = TargetSpec.Preset(preset),
+        mode = mode,
+        maxEncoderWidth = maxEncoderWidth,
+        maxEncoderHeight = maxEncoderHeight,
+        alignment = alignment
+    )
+
+    /**
+     * Computes target (width, height) for a [TargetSpec] (preset aspect ratio, custom ratio,
+     * or custom exact pixel dimensions), staying strictly within hardware encoder bounds
+     * and even-pixel alignment required by H.264/HEVC codecs.
+     */
+    fun calculateForTarget(
+        displayWidth: Int,
+        displayHeight: Int,
+        targetSpec: TargetSpec,
+        mode: ResizeMode,
+        maxEncoderWidth: Int = DEFAULT_MAX_WIDTH,
+        maxEncoderHeight: Int = DEFAULT_MAX_HEIGHT,
+        alignment: Int = 2
     ): VideoSize {
         val safeAlignment = alignment.coerceIn(2, 16)
         val safeMaxW = floorToMultiple(maxEncoderWidth.coerceAtLeast(64), safeAlignment)
         val safeMaxH = floorToMultiple(maxEncoderHeight.coerceAtLeast(64), safeAlignment)
 
-        val srcW = if (displayWidth > 0) displayWidth else 1080
-        val srcH = if (displayHeight > 0) displayHeight else 1080
-
-        val targetRatio = preset.ratio
-        val srcRatio = srcW.toDouble() / srcH.toDouble()
-
         var rawW: Double
         var rawH: Double
 
-        when (mode) {
-            ResizeMode.STRETCH, ResizeMode.FIT -> {
-                // Keep maximum size: never shrink either side below source unless encoder limit requires it.
-                if (srcRatio < targetRatio) {
-                    rawH = srcH.toDouble()
-                    rawW = rawH * targetRatio
-                } else {
-                    rawW = srcW.toDouble()
-                    rawH = rawW / targetRatio
-                }
+        when (targetSpec) {
+            is TargetSpec.CustomPixels -> {
+                rawW = targetSpec.width.coerceAtLeast(MIN_DIMENSION).toDouble()
+                rawH = targetSpec.height.coerceAtLeast(MIN_DIMENSION).toDouble()
             }
-            ResizeMode.CROP -> {
-                // Keep maximum native pixels without upscaling.
-                if (srcRatio < targetRatio) {
-                    rawW = srcW.toDouble()
-                    rawH = rawW / targetRatio
-                } else {
-                    rawH = srcH.toDouble()
-                    rawW = rawH * targetRatio
+            is TargetSpec.Preset, is TargetSpec.CustomRatio -> {
+                val targetRatio = when (targetSpec) {
+                    is TargetSpec.Preset -> targetSpec.preset.ratio
+                    is TargetSpec.CustomRatio -> targetSpec.ratio
+                    else -> 16.0 / 9.0
+                }
+
+                val srcW = if (displayWidth > 0) displayWidth else 1080
+                val srcH = if (displayHeight > 0) displayHeight else 1080
+                val srcRatio = srcW.toDouble() / srcH.toDouble()
+
+                when (mode) {
+                    ResizeMode.STRETCH, ResizeMode.FIT -> {
+                        // Keep maximum size: expand shorter side so zero resolution is lost.
+                        if (srcRatio < targetRatio) {
+                            rawH = srcH.toDouble()
+                            rawW = rawH * targetRatio
+                        } else {
+                            rawW = srcW.toDouble()
+                            rawH = rawW / targetRatio
+                        }
+                    }
+                    ResizeMode.CROP -> {
+                        // Keep maximum native pixels without upscaling.
+                        if (srcRatio < targetRatio) {
+                            rawW = srcW.toDouble()
+                            rawH = rawW / targetRatio
+                        } else {
+                            rawH = srcH.toDouble()
+                            rawW = rawH * targetRatio
+                        }
+                    }
                 }
             }
         }
 
-        // Clamp proportionally to hardware encoder limits while preserving exact target aspect ratio.
+        // Clamp proportionally to hardware encoder limits while preserving aspect ratio.
         if (rawW > safeMaxW || rawH > safeMaxH) {
             val scale = min(safeMaxW / rawW, safeMaxH / rawH)
             rawW *= scale

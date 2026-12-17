@@ -3,15 +3,19 @@
     <string name="app_name">Video Resizer</string>
     <string name="tab_batch">Resize hàng loạt</string>
     <string name="tab_history">Lịch sử (Hash DB)</string>
-    <string name="section_aspect_ratio">Tỷ lệ khung hình đích (giữ tối đa kích thước)</string>
+    <string name="section_target_size">Kích thước / Tỷ lệ đầu ra</string>
+    <string name="hint_select_target_size">Chọn tỷ lệ phổ biến hoặc tự nhập</string>
     <string name="section_resize_mode">Chế độ xử lý</string>
+    <string name="section_output_folder">Thư mục lưu đầu ra (tự nhớ cho lần sau)</string>
+    <string name="btn_choose_output_folder">Chọn</string>
+    <string name="btn_reset_output_folder">Mặc định</string>
     <string name="switch_skip_duplicates">Bỏ qua file đã xử lý (kiểm tra Hash SHA-256)</string>
     <string name="btn_pick_videos">Chọn nhiều video</string>
-    <string name="btn_pick_folder">Chọn thư mục</string>
+    <string name="btn_pick_folder">Quét thư mục nguồn</string>
     <string name="btn_clear_queue">Xóa danh sách</string>
     <string name="btn_start_resize">Bắt đầu Resize</string>
     <string name="btn_cancel">Dừng</string>
-    <string name="empty_queue_hint">Chưa có video nào trong hàng đợi.\nNhấn "Chọn nhiều video" hoặc "Chọn thư mục" để thêm hàng loạt.</string>
+    <string name="empty_queue_hint">Chưa có video nào trong hàng đợi.\nNhấn "Chọn nhiều video" hoặc "Quét thư mục nguồn" để thêm hàng loạt.</string>
     <string name="empty_history_hint">Chưa có lịch sử xử lý.\nCác video đã resize sẽ được lưu mã SHA-256 tại đây để tránh xử lý lặp lại.</string>
     <string name="btn_clear_history">Xóa toàn bộ lịch sử</string>
 </resources>

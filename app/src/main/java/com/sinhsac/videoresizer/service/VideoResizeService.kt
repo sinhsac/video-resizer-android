@@ -79,6 +79,7 @@ class VideoResizeService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        BatchQueueManager.initFromPreferences(applicationContext)
         when (intent?.action) {
             ACTION_CANCEL -> {
                 cancelCurrentBatch()
@@ -133,9 +134,11 @@ class VideoResizeService : LifecycleService() {
     private fun launchBatchProcessing() {
         BatchQueueManager.resetRetryableToPending()
 
-        val preset = BatchQueueManager.selectedPreset.value
+        val targetSpec = BatchQueueManager.targetSpec.value
         val mode = BatchQueueManager.selectedMode.value
         val skipDuplicates = BatchQueueManager.skipDuplicates.value
+        val customOutputUri = BatchQueueManager.outputFolderUri.value
+        val customOutputLabel = BatchQueueManager.outputFolderLabel.value
 
         val workItems = BatchQueueManager.items.value.filter { it.status == QueueStatus.PENDING }
         if (workItems.isEmpty()) {
@@ -195,7 +198,7 @@ class VideoResizeService : LifecycleService() {
 
                         // Step 2: Check Room database to avoid re-processing identical file + config
                         if (skipDuplicates) {
-                            val existing = dao.findProcessed(hash, preset.id, mode.id)
+                            val existing = dao.findProcessed(hash, targetSpec.storageId, mode.id)
                             if (existing != null) {
                                 val outputStillExists = VideoMetadataUtil.uriExists(
                                     applicationContext,
@@ -225,11 +228,11 @@ class VideoResizeService : LifecycleService() {
                             throw IllegalStateException("Bộ nhớ máy không đủ dung lượng trống để xuất video")
                         }
 
-                        // Step 4: Compute safe maximum target resolution
+                        // Step 4: Compute safe target resolution
                         val safeTarget = CodecCapabilitiesUtil.calculateSafeTargetSize(
                             displayWidth = item.sourceWidth,
                             displayHeight = item.sourceHeight,
-                            preset = preset,
+                            targetSpec = targetSpec,
                             mode = mode
                         )
 
@@ -277,16 +280,18 @@ class VideoResizeService : LifecycleService() {
                             }
                         )
 
-                        // Step 5: Export to Gallery (Movies/VideoResizer)
+                        // Step 5: Export to custom output folder (if configured) or default Gallery
                         val desiredName = FormatUtil.buildOutputFileName(
                             sourceName = item.fileName,
-                            presetId = preset.id,
+                            targetStorageId = targetSpec.storageId,
                             modeId = mode.id
                         )
-                        val saved = OutputStorageUtil.saveVideoToGallery(
+                        val saved = OutputStorageUtil.saveVideo(
                             context = applicationContext,
                             tempFile = resizeResult.outputFile,
-                            desiredFileName = desiredName
+                            desiredFileName = desiredName,
+                            customOutputTreeUri = customOutputUri,
+                            customFolderLabel = customOutputLabel
                         )
 
                         // Step 6: Persist SHA-256 + metadata to Room DB
@@ -297,7 +302,7 @@ class VideoResizeService : LifecycleService() {
                                 sourceSizeBytes = item.sizeBytes,
                                 sourceWidth = item.sourceWidth,
                                 sourceHeight = item.sourceHeight,
-                                targetAspectRatioId = preset.id,
+                                targetAspectRatioId = targetSpec.storageId,
                                 resizeMode = mode.id,
                                 targetWidth = resizeResult.finalWidth,
                                 targetHeight = resizeResult.finalHeight,
@@ -309,6 +314,11 @@ class VideoResizeService : LifecycleService() {
                         )
 
                         completed++
+                        val savedNote = if (saved.usedFallback) {
+                            "Đã lưu dự phòng: ${saved.locationLabel}/${saved.displayName}"
+                        } else {
+                            "Đã lưu: ${saved.locationLabel}/${saved.displayName}"
+                        }
                         BatchQueueManager.updateItem(item.id) {
                             it.copy(
                                 targetWidth = resizeResult.finalWidth,
@@ -317,7 +327,7 @@ class VideoResizeService : LifecycleService() {
                                 progressPercent = 100,
                                 outputUri = saved.uriString,
                                 outputFileName = saved.displayName,
-                                statusMessage = "Đã lưu: Movies/VideoResizer/${saved.displayName}"
+                                statusMessage = savedNote
                             )
                         }
                         BatchQueueManager.updateProgress {

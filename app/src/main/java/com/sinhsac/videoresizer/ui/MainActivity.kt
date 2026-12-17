@@ -7,10 +7,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.widget.ArrayAdapter
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.widget.doAfterTextChanged
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -28,9 +30,12 @@ import com.sinhsac.videoresizer.engine.BatchProgress
 import com.sinhsac.videoresizer.engine.BatchQueueManager
 import com.sinhsac.videoresizer.model.AspectRatioPreset
 import com.sinhsac.videoresizer.model.ResizeMode
+import com.sinhsac.videoresizer.model.TargetSpec
 import com.sinhsac.videoresizer.model.VideoQueueItem
 import com.sinhsac.videoresizer.service.VideoResizeService
+import com.sinhsac.videoresizer.util.AppPreferences
 import com.sinhsac.videoresizer.util.CodecCapabilitiesUtil
+import com.sinhsac.videoresizer.util.OutputStorageUtil
 import com.sinhsac.videoresizer.util.VideoMetadataUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -45,13 +50,53 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private enum class SizeOptionKind {
+        PRESET,
+        CUSTOM_PIXELS,
+        CUSTOM_RATIO
+    }
+
+    private data class SizeDropdownOption(
+        val label: String,
+        val kind: SizeOptionKind,
+        val preset: AspectRatioPreset? = null
+    )
+
     private lateinit var binding: ActivityMainBinding
     private lateinit var queueAdapter: QueueAdapter
     private lateinit var historyAdapter: HistoryAdapter
     private val dao by lazy { AppDatabase.getInstance(applicationContext).processedVideoDao() }
 
-    private val presetChipIds = mutableMapOf<AspectRatioPreset, Int>()
     private val modeChipIds = mutableMapOf<ResizeMode, Int>()
+    private val sizeOptions: List<SizeDropdownOption> by lazy {
+        buildList {
+            AspectRatioPreset.entries.forEach { preset ->
+                add(
+                    SizeDropdownOption(
+                        label = "${preset.displayLabel} — ${preset.description}",
+                        kind = SizeOptionKind.PRESET,
+                        preset = preset
+                    )
+                )
+            }
+            add(
+                SizeDropdownOption(
+                    label = "Tự nhập kích thước (Rộng × Cao px)",
+                    kind = SizeOptionKind.CUSTOM_PIXELS
+                )
+            )
+            add(
+                SizeDropdownOption(
+                    label = "Tự nhập tỷ lệ (VD: 16 : 10)",
+                    kind = SizeOptionKind.CUSTOM_RATIO
+                )
+            )
+        }
+    }
+
+    private var activeOptionKind: SizeOptionKind = SizeOptionKind.PRESET
+    private var isUpdatingCustomFields = false
+    private var isCustomInputValid = true
 
     private val pickVideosLauncher = registerForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
@@ -60,63 +105,211 @@ class MainActivity : AppCompatActivity() {
         importVideoUris(uris)
     }
 
-    private val pickFolderLauncher = registerForActivityResult(
+    private val pickSourceFolderLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { treeUri ->
         if (treeUri == null) return@registerForActivityResult
         importVideosFromFolder(treeUri)
     }
 
+    private val pickOutputFolderLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri == null) return@registerForActivityResult
+        saveSelectedOutputFolder(treeUri)
+    }
+
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { _ ->
-        // Proceed with batch even if user declines notifications
         startBatchServiceSafely()
     }
 
     private val legacyStoragePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { _ ->
-        // OutputStorageUtil handles fallback cleanly if declined
         startBatchServiceSafely()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        BatchQueueManager.initFromPreferences(applicationContext)
+
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
         binding.topAppBar.subtitle = "v${BuildConfig.VERSION_NAME}"
 
-        setupChips()
+        setupTargetSizeSelectBox()
+        setupModeChips()
         setupLists()
         setupActions()
         setupBottomNav()
         observeState()
     }
 
-    private fun setupChips() {
-        binding.chipGroupAspectRatio.removeAllViews()
-        presetChipIds.clear()
-        AspectRatioPreset.entries.forEach { preset ->
-            val chip = Chip(this).apply {
-                id = View.generateViewId()
-                text = preset.displayLabel
-                isCheckable = true
-                isClickable = true
-                tag = preset
+    private fun setupTargetSizeSelectBox() {
+        val labels = sizeOptions.map { it.label }
+        val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, labels)
+        binding.actvTargetSize.setAdapter(adapter)
+
+        binding.actvTargetSize.setOnItemClickListener { _, _, position, _ ->
+            val selected = sizeOptions.getOrNull(position) ?: return@setOnItemClickListener
+            applyDropdownSelection(selected)
+        }
+
+        val textWatcher = {
+            if (!isUpdatingCustomFields) {
+                validateAndApplyCustomInput()
             }
-            presetChipIds[preset] = chip.id
-            binding.chipGroupAspectRatio.addView(chip)
+        }
+        binding.etCustomWidth.doAfterTextChanged { textWatcher() }
+        binding.etCustomHeight.doAfterTextChanged { textWatcher() }
+
+        // Restore initial persisted TargetSpec into dropdown & custom fields
+        syncUiFromTargetSpec(BatchQueueManager.targetSpec.value)
+    }
+
+    private fun applyDropdownSelection(option: SizeDropdownOption) {
+        activeOptionKind = option.kind
+        when (option.kind) {
+            SizeOptionKind.PRESET -> {
+                val preset = option.preset ?: AspectRatioPreset.RATIO_16_9
+                binding.customSizeContainer.visibility = View.GONE
+                binding.tvCustomSizeError.visibility = View.GONE
+                isCustomInputValid = true
+                BatchQueueManager.setTargetSpec(applicationContext, TargetSpec.Preset(preset))
+            }
+            SizeOptionKind.CUSTOM_PIXELS -> {
+                val (savedW, savedH) = AppPreferences.getLastCustomPixels(applicationContext)
+                showCustomInputs(
+                    widthHint = "Chiều rộng (px)",
+                    heightHint = "Chiều cao (px)",
+                    separator = "×",
+                    initialW = savedW,
+                    initialH = savedH
+                )
+                isCustomInputValid = true
+                BatchQueueManager.setTargetSpec(
+                    applicationContext,
+                    TargetSpec.CustomPixels(savedW, savedH)
+                )
+            }
+            SizeOptionKind.CUSTOM_RATIO -> {
+                val (savedW, savedH) = AppPreferences.getLastCustomRatio(applicationContext)
+                showCustomInputs(
+                    widthHint = "Tỷ lệ ngang",
+                    heightHint = "Tỷ lệ dọc",
+                    separator = ":",
+                    initialW = savedW,
+                    initialH = savedH
+                )
+                isCustomInputValid = true
+                BatchQueueManager.setTargetSpec(
+                    applicationContext,
+                    TargetSpec.CustomRatio(savedW, savedH)
+                )
+            }
+        }
+        refreshStartButton()
+    }
+
+    private fun showCustomInputs(
+        widthHint: String,
+        heightHint: String,
+        separator: String,
+        initialW: Int,
+        initialH: Int
+    ) {
+        binding.customSizeContainer.visibility = View.VISIBLE
+        binding.tilCustomWidth.hint = widthHint
+        binding.tilCustomHeight.hint = heightHint
+        binding.tvCustomSeparator.text = separator
+        binding.tvCustomSizeError.visibility = View.GONE
+
+        isUpdatingCustomFields = true
+        binding.etCustomWidth.setText(initialW.toString())
+        binding.etCustomHeight.setText(initialH.toString())
+        isUpdatingCustomFields = false
+    }
+
+    private fun syncUiFromTargetSpec(spec: TargetSpec) {
+        val option = when (spec) {
+            is TargetSpec.Preset -> {
+                activeOptionKind = SizeOptionKind.PRESET
+                binding.customSizeContainer.visibility = View.GONE
+                binding.tvCustomSizeError.visibility = View.GONE
+                isCustomInputValid = true
+                sizeOptions.firstOrNull { it.preset == spec.preset } ?: sizeOptions.first()
+            }
+            is TargetSpec.CustomPixels -> {
+                activeOptionKind = SizeOptionKind.CUSTOM_PIXELS
+                showCustomInputs(
+                    widthHint = "Chiều rộng (px)",
+                    heightHint = "Chiều cao (px)",
+                    separator = "×",
+                    initialW = spec.width,
+                    initialH = spec.height
+                )
+                isCustomInputValid = true
+                sizeOptions.first { it.kind == SizeOptionKind.CUSTOM_PIXELS }
+            }
+            is TargetSpec.CustomRatio -> {
+                activeOptionKind = SizeOptionKind.CUSTOM_RATIO
+                showCustomInputs(
+                    widthHint = "Tỷ lệ ngang",
+                    heightHint = "Tỷ lệ dọc",
+                    separator = ":",
+                    initialW = spec.widthRatio,
+                    initialH = spec.heightRatio
+                )
+                isCustomInputValid = true
+                sizeOptions.first { it.kind == SizeOptionKind.CUSTOM_RATIO }
+            }
         }
 
-        binding.chipGroupAspectRatio.setOnCheckedStateChangeListener { group, checkedIds ->
-            val checkedId = checkedIds.firstOrNull() ?: return@setOnCheckedStateChangeListener
-            val chip = group.findViewById<Chip>(checkedId) ?: return@setOnCheckedStateChangeListener
-            val preset = chip.tag as? AspectRatioPreset ?: return@setOnCheckedStateChangeListener
-            BatchQueueManager.setPreset(preset)
+        if (binding.actvTargetSize.text.toString() != option.label) {
+            binding.actvTargetSize.setText(option.label, false)
         }
+        binding.tvPresetDescription.text = spec.description
+    }
 
+    private fun validateAndApplyCustomInput() {
+        val w = binding.etCustomWidth.text?.toString()?.trim()?.toIntOrNull()
+        val h = binding.etCustomHeight.text?.toString()?.trim()?.toIntOrNull()
+
+        when (activeOptionKind) {
+            SizeOptionKind.CUSTOM_PIXELS -> {
+                if (w == null || h == null || w !in 64..3840 || h !in 64..3840) {
+                    isCustomInputValid = false
+                    binding.tvCustomSizeError.text = "Vui lòng nhập kích thước hợp lệ từ 64 đến 3840 px"
+                    binding.tvCustomSizeError.visibility = View.VISIBLE
+                } else {
+                    isCustomInputValid = true
+                    binding.tvCustomSizeError.visibility = View.GONE
+                    BatchQueueManager.setTargetSpec(applicationContext, TargetSpec.CustomPixels(w, h))
+                }
+            }
+            SizeOptionKind.CUSTOM_RATIO -> {
+                if (w == null || h == null || w !in 1..100 || h !in 1..100) {
+                    isCustomInputValid = false
+                    binding.tvCustomSizeError.text = "Vui lòng nhập tỷ lệ hợp lệ từ 1 đến 100 (VD: 16 : 10)"
+                    binding.tvCustomSizeError.visibility = View.VISIBLE
+                } else {
+                    isCustomInputValid = true
+                    binding.tvCustomSizeError.visibility = View.GONE
+                    BatchQueueManager.setTargetSpec(applicationContext, TargetSpec.CustomRatio(w, h))
+                }
+            }
+            SizeOptionKind.PRESET -> {
+                isCustomInputValid = true
+                binding.tvCustomSizeError.visibility = View.GONE
+            }
+        }
+        refreshStartButton()
+    }
+
+    private fun setupModeChips() {
         binding.chipGroupResizeMode.removeAllViews()
         modeChipIds.clear()
         ResizeMode.entries.forEach { mode ->
@@ -135,11 +328,11 @@ class MainActivity : AppCompatActivity() {
             val checkedId = checkedIds.firstOrNull() ?: return@setOnCheckedStateChangeListener
             val chip = group.findViewById<Chip>(checkedId) ?: return@setOnCheckedStateChangeListener
             val mode = chip.tag as? ResizeMode ?: return@setOnCheckedStateChangeListener
-            BatchQueueManager.setResizeMode(mode)
+            BatchQueueManager.setResizeMode(applicationContext, mode)
         }
 
         binding.switchSkipDuplicates.setOnCheckedChangeListener { _, isChecked ->
-            BatchQueueManager.setSkipDuplicates(isChecked)
+            BatchQueueManager.setSkipDuplicates(applicationContext, isChecked)
         }
     }
 
@@ -161,6 +354,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupActions() {
+        binding.btnChooseOutputFolder.setOnClickListener {
+            try {
+                pickOutputFolderLauncher.launch(null)
+            } catch (t: Throwable) {
+                showMessage("Không thể mở trình chọn thư mục đích: ${t.message}")
+            }
+        }
+
+        binding.btnResetOutputFolder.setOnClickListener {
+            BatchQueueManager.setOutputFolder(applicationContext, null, null)
+            showMessage("Đã đặt lại thư mục mặc định (${OutputStorageUtil.DEFAULT_FOLDER_LABEL})")
+        }
+
         binding.btnPickVideos.setOnClickListener {
             try {
                 pickVideosLauncher.launch(arrayOf("video/*"))
@@ -171,7 +377,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnPickFolder.setOnClickListener {
             try {
-                pickFolderLauncher.launch(null)
+                pickSourceFolderLauncher.launch(null)
             } catch (t: Throwable) {
                 showMessage("Không thể mở trình chọn thư mục: ${t.message}")
             }
@@ -186,6 +392,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnStartResize.setOnClickListener {
+            if (!isCustomInputValid) {
+                showMessage("Vui lòng kiểm tra lại kích thước/tỷ lệ tự nhập")
+                return@setOnClickListener
+            }
             if (BatchQueueManager.pendingOrRetryableCount() <= 0) {
                 showMessage("Không còn video nào cần xử lý trong hàng đợi")
                 return@setOnClickListener
@@ -196,7 +406,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnClearHistory.setOnClickListener {
             MaterialAlertDialogBuilder(this)
                 .setTitle("Xóa toàn bộ lịch sử Hash?")
-                .setMessage("Các video đã resize vẫn được giữ nguyên trong Thư viện, nhưng app sẽ không còn bỏ qua các file cũ khi bạn chọn lại.")
+                .setMessage("Các video đã resize vẫn được giữ nguyên trong máy, nhưng app sẽ không còn bỏ qua các file cũ khi bạn chọn lại.")
                 .setNegativeButton("Hủy", null)
                 .setPositiveButton("Xóa hết") { _, _ ->
                     lifecycleScope.launch(Dispatchers.IO) {
@@ -229,13 +439,8 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
-                    BatchQueueManager.selectedPreset.collect { preset ->
-                        presetChipIds[preset]?.let { chipId ->
-                            if (binding.chipGroupAspectRatio.checkedChipId != chipId) {
-                                binding.chipGroupAspectRatio.check(chipId)
-                            }
-                        }
-                        binding.tvPresetDescription.text = preset.description
+                    BatchQueueManager.targetSpec.collect { spec ->
+                        binding.tvPresetDescription.text = spec.description
                     }
                 }
 
@@ -259,6 +464,18 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 launch {
+                    BatchQueueManager.outputFolderLabel.collect { label ->
+                        renderOutputFolder(label, BatchQueueManager.outputFolderUri.value)
+                    }
+                }
+
+                launch {
+                    BatchQueueManager.outputFolderUri.collect { uri ->
+                        renderOutputFolder(BatchQueueManager.outputFolderLabel.value, uri)
+                    }
+                }
+
+                launch {
                     BatchQueueManager.items.collect { items ->
                         queueAdapter.submitList(items)
                         binding.tvQueueHeader.text = "Hàng đợi (${items.size})"
@@ -266,7 +483,7 @@ class MainActivity : AppCompatActivity() {
                         val running = BatchQueueManager.progress.value.isRunning
                         binding.btnClearQueue.visibility =
                             if (items.isNotEmpty() && !running) View.VISIBLE else View.GONE
-                        updateStartButton(items.size, BatchQueueManager.pendingOrRetryableCount(), running)
+                        refreshStartButton()
                     }
                 }
 
@@ -290,6 +507,35 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun renderOutputFolder(label: String?, uri: String?) {
+        val hasCustom = !uri.isNullOrBlank()
+        binding.tvOutputFolderPath.text = if (hasCustom) {
+            label?.takeIf { it.isNotBlank() } ?: "Thư mục đã chọn"
+        } else {
+            "Mặc định: ${OutputStorageUtil.DEFAULT_FOLDER_LABEL}"
+        }
+        val running = BatchQueueManager.progress.value.isRunning
+        binding.btnResetOutputFolder.visibility = if (hasCustom && !running) View.VISIBLE else View.GONE
+    }
+
+    private fun saveSelectedOutputFolder(treeUri: Uri) {
+        try {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            contentResolver.takePersistableUriPermission(treeUri, flags)
+        } catch (_: Throwable) {
+            // Some SAF providers may not support persistable permissions; still verify writability below
+        }
+
+        if (!OutputStorageUtil.isTreeWritable(applicationContext, treeUri.toString())) {
+            showMessage("Thư mục này không có quyền ghi. Vui lòng chọn thư mục khác.")
+            return
+        }
+
+        val label = OutputStorageUtil.resolveTreeFolderLabel(applicationContext, treeUri)
+        BatchQueueManager.setOutputFolder(applicationContext, treeUri.toString(), label)
+        showMessage("Đã chọn & lưu thư mục đích: $label")
+    }
+
     private fun renderBatchProgress(progress: BatchProgress) {
         val running = progress.isRunning
         queueAdapter.isBatchRunning = running
@@ -300,7 +546,8 @@ class MainActivity : AppCompatActivity() {
 
         val itemCount = BatchQueueManager.items.value.size
         binding.btnClearQueue.visibility = if (itemCount > 0 && !running) View.VISIBLE else View.GONE
-        updateStartButton(itemCount, BatchQueueManager.pendingOrRetryableCount(), running)
+        renderOutputFolder(BatchQueueManager.outputFolderLabel.value, BatchQueueManager.outputFolderUri.value)
+        refreshStartButton()
 
         val showBanner = running || progress.totalCount > 0
         binding.cardBatchProgress.visibility = if (showBanner) View.VISIBLE else View.GONE
@@ -326,11 +573,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateStartButton(totalItems: Int, pendingCount: Int, isRunning: Boolean) {
+    private fun refreshStartButton() {
+        val totalItems = BatchQueueManager.items.value.size
+        val pendingCount = BatchQueueManager.pendingOrRetryableCount()
+        val isRunning = BatchQueueManager.progress.value.isRunning
         when {
             isRunning -> {
                 binding.btnStartResize.isEnabled = false
                 binding.btnStartResize.text = "Đang xử lý hàng loạt..."
+            }
+            !isCustomInputValid -> {
+                binding.btnStartResize.isEnabled = false
+                binding.btnStartResize.text = "Nhập kích thước hợp lệ để tiếp tục"
             }
             pendingCount > 0 -> {
                 binding.btnStartResize.isEnabled = true
@@ -348,9 +602,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setConfigEnabled(enabled: Boolean) {
-        for (i in 0 until binding.chipGroupAspectRatio.childCount) {
-            binding.chipGroupAspectRatio.getChildAt(i).isEnabled = enabled
-        }
+        binding.tilTargetSize.isEnabled = enabled
+        binding.actvTargetSize.isEnabled = enabled
+        binding.tilCustomWidth.isEnabled = enabled
+        binding.tilCustomHeight.isEnabled = enabled
+        binding.etCustomWidth.isEnabled = enabled
+        binding.etCustomHeight.isEnabled = enabled
+        binding.btnChooseOutputFolder.isEnabled = enabled
+        binding.btnResetOutputFolder.isEnabled = enabled
         for (i in 0 until binding.chipGroupResizeMode.childCount) {
             binding.chipGroupResizeMode.getChildAt(i).isEnabled = enabled
         }
@@ -363,7 +622,7 @@ class MainActivity : AppCompatActivity() {
             var added = 0
             var skippedInvalid = 0
             try {
-                val preset = BatchQueueManager.selectedPreset.value
+                val targetSpec = BatchQueueManager.targetSpec.value
                 val mode = BatchQueueManager.selectedMode.value
 
                 val builtItems = withContext(Dispatchers.IO) {
@@ -375,7 +634,6 @@ class MainActivity : AppCompatActivity() {
                                 Intent.FLAG_GRANT_READ_URI_PERMISSION
                             )
                         } catch (_: Throwable) {
-                            // Some providers don't support persistable permissions; transient read still works.
                         }
 
                         val meta = VideoMetadataUtil.extractMetadata(applicationContext, uri)
@@ -387,7 +645,7 @@ class MainActivity : AppCompatActivity() {
                         val target = CodecCapabilitiesUtil.calculateSafeTargetSize(
                             displayWidth = meta.displayWidth,
                             displayHeight = meta.displayHeight,
-                            preset = preset,
+                            targetSpec = targetSpec,
                             mode = mode
                         )
 

@@ -3,17 +3,23 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@color/surface_bg"
     android:orientation="vertical">
 
-    <!-- Top App Bar -->
+    <!-- Light Top App Bar -->
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/topAppBar"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        android:background="@color/primary"
+        android:background="@color/card_bg"
         app:title="@string/app_name"
-        app:titleTextColor="@color/on_primary"
-        app:subtitleTextColor="#DBEAFE" />
+        app:titleTextColor="@color/text_primary"
+        app:subtitleTextColor="@color/primary" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/divider" />
 
     <!-- Main Content Container -->
     <FrameLayout
@@ -53,6 +59,7 @@
                         <com.google.android.material.card.MaterialCardView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            app:cardBackgroundColor="@color/card_bg"
                             app:cardCornerRadius="14dp"
                             app:cardElevation="1dp"
                             app:strokeWidth="1dp"
@@ -64,48 +71,141 @@
                                 android:orientation="vertical"
                                 android:padding="12dp">
 
+                                <!-- Target Size / Aspect Ratio SelectBox -->
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="@string/section_aspect_ratio"
+                                    android:text="@string/section_target_size"
+                                    android:textColor="@color/text_primary"
                                     android:textSize="13sp"
                                     android:textStyle="bold" />
 
-                                <HorizontalScrollView
+                                <com.google.android.material.textfield.TextInputLayout
+                                    android:id="@+id/tilTargetSize"
+                                    style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="6dp"
-                                    android:scrollbars="none">
+                                    app:boxBackgroundColor="@color/card_bg"
+                                    app:boxCornerRadiusBottomEnd="10dp"
+                                    app:boxCornerRadiusBottomStart="10dp"
+                                    app:boxCornerRadiusTopEnd="10dp"
+                                    app:boxCornerRadiusTopStart="10dp">
 
-                                    <com.google.android.material.chip.ChipGroup
-                                        android:id="@+id/chipGroupAspectRatio"
-                                        android:layout_width="wrap_content"
+                                    <com.google.android.material.textfield.MaterialAutoCompleteTextView
+                                        android:id="@+id/actvTargetSize"
+                                        android:layout_width="match_parent"
                                         android:layout_height="wrap_content"
-                                        app:selectionRequired="true"
-                                        app:singleLine="true"
-                                        app:singleSelection="true" />
-                                </HorizontalScrollView>
+                                        android:hint="@string/hint_select_target_size"
+                                        android:inputType="none"
+                                        android:textColor="@color/text_primary"
+                                        android:textSize="14sp" />
+                                </com.google.android.material.textfield.TextInputLayout>
+
+                                <!-- Custom Input Row (shown when user picks Custom Pixels or Custom Ratio) -->
+                                <LinearLayout
+                                    android:id="@+id/customSizeContainer"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="8dp"
+                                    android:orientation="vertical"
+                                    android:visibility="gone">
+
+                                    <LinearLayout
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:gravity="center_vertical"
+                                        android:orientation="horizontal">
+
+                                        <com.google.android.material.textfield.TextInputLayout
+                                            android:id="@+id/tilCustomWidth"
+                                            style="@style/Widget.Material3.TextInputLayout.OutlinedBox.Dense"
+                                            android:layout_width="0dp"
+                                            android:layout_height="wrap_content"
+                                            android:layout_weight="1"
+                                            app:boxBackgroundColor="@color/card_bg"
+                                            app:boxCornerRadiusBottomEnd="10dp"
+                                            app:boxCornerRadiusBottomStart="10dp"
+                                            app:boxCornerRadiusTopEnd="10dp"
+                                            app:boxCornerRadiusTopStart="10dp">
+
+                                            <com.google.android.material.textfield.TextInputEditText
+                                                android:id="@+id/etCustomWidth"
+                                                android:layout_width="match_parent"
+                                                android:layout_height="wrap_content"
+                                                android:imeOptions="actionNext"
+                                                android:inputType="number"
+                                                android:maxLength="4"
+                                                android:textColor="@color/text_primary"
+                                                android:textSize="14sp" />
+                                        </com.google.android.material.textfield.TextInputLayout>
+
+                                        <TextView
+                                            android:id="@+id/tvCustomSeparator"
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="wrap_content"
+                                            android:paddingHorizontal="10dp"
+                                            android:text="×"
+                                            android:textColor="@color/text_secondary"
+                                            android:textSize="18sp"
+                                            android:textStyle="bold" />
+
+                                        <com.google.android.material.textfield.TextInputLayout
+                                            android:id="@+id/tilCustomHeight"
+                                            style="@style/Widget.Material3.TextInputLayout.OutlinedBox.Dense"
+                                            android:layout_width="0dp"
+                                            android:layout_height="wrap_content"
+                                            android:layout_weight="1"
+                                            app:boxBackgroundColor="@color/card_bg"
+                                            app:boxCornerRadiusBottomEnd="10dp"
+                                            app:boxCornerRadiusBottomStart="10dp"
+                                            app:boxCornerRadiusTopEnd="10dp"
+                                            app:boxCornerRadiusTopStart="10dp">
+
+                                            <com.google.android.material.textfield.TextInputEditText
+                                                android:id="@+id/etCustomHeight"
+                                                android:layout_width="match_parent"
+                                                android:layout_height="wrap_content"
+                                                android:imeOptions="actionDone"
+                                                android:inputType="number"
+                                                android:maxLength="4"
+                                                android:textColor="@color/text_primary"
+                                                android:textSize="14sp" />
+                                        </com.google.android.material.textfield.TextInputLayout>
+                                    </LinearLayout>
+
+                                    <TextView
+                                        android:id="@+id/tvCustomSizeError"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="3dp"
+                                        android:textColor="@color/status_failed"
+                                        android:textSize="12sp"
+                                        android:visibility="gone" />
+                                </LinearLayout>
 
                                 <TextView
                                     android:id="@+id/tvPresetDescription"
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginTop="2dp"
+                                    android:layout_marginTop="4dp"
                                     android:textColor="@color/text_secondary"
                                     android:textSize="12sp" />
 
+                                <!-- Resize Mode -->
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="10dp"
                                     android:text="@string/section_resize_mode"
+                                    android:textColor="@color/text_primary"
                                     android:textSize="13sp"
                                     android:textStyle="bold" />
 
                                 <HorizontalScrollView
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginTop="6dp"
+                                    android:layout_marginTop="4dp"
                                     android:scrollbars="none">
 
                                     <com.google.android.material.chip.ChipGroup
@@ -125,6 +225,81 @@
                                     android:textColor="@color/text_secondary"
                                     android:textSize="12sp" />
 
+                                <!-- Output Folder Selector (Persisted) -->
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="10dp"
+                                    android:text="@string/section_output_folder"
+                                    android:textColor="@color/text_primary"
+                                    android:textSize="13sp"
+                                    android:textStyle="bold" />
+
+                                <com.google.android.material.card.MaterialCardView
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    app:cardBackgroundColor="@color/subtle_box_bg"
+                                    app:cardCornerRadius="10dp"
+                                    app:cardElevation="0dp"
+                                    app:strokeWidth="1dp"
+                                    app:strokeColor="@color/divider">
+
+                                    <LinearLayout
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:gravity="center_vertical"
+                                        android:orientation="horizontal"
+                                        android:paddingHorizontal="10dp"
+                                        android:paddingVertical="6dp">
+
+                                        <ImageView
+                                            android:layout_width="20dp"
+                                            android:layout_height="20dp"
+                                            android:contentDescription="Thư mục lưu"
+                                            android:src="@drawable/ic_folder"
+                                            app:tint="@color/primary" />
+
+                                        <TextView
+                                            android:id="@+id/tvOutputFolderPath"
+                                            android:layout_width="0dp"
+                                            android:layout_height="wrap_content"
+                                            android:layout_marginHorizontal="8dp"
+                                            android:layout_weight="1"
+                                            android:ellipsize="middle"
+                                            android:singleLine="true"
+                                            android:textColor="@color/text_primary"
+                                            android:textSize="13sp" />
+
+                                        <com.google.android.material.button.MaterialButton
+                                            android:id="@+id/btnResetOutputFolder"
+                                            style="@style/Widget.Material3.Button.TextButton"
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="34dp"
+                                            android:insetTop="0dp"
+                                            android:insetBottom="0dp"
+                                            android:minWidth="0dp"
+                                            android:paddingHorizontal="8dp"
+                                            android:text="@string/btn_reset_output_folder"
+                                            android:textColor="@color/text_secondary"
+                                            android:textSize="12sp"
+                                            android:visibility="gone" />
+
+                                        <com.google.android.material.button.MaterialButton
+                                            android:id="@+id/btnChooseOutputFolder"
+                                            style="@style/Widget.Material3.Button.TonalButton"
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="34dp"
+                                            android:insetTop="0dp"
+                                            android:insetBottom="0dp"
+                                            android:minWidth="0dp"
+                                            android:paddingHorizontal="12dp"
+                                            android:text="@string/btn_choose_output_folder"
+                                            android:textSize="12sp" />
+                                    </LinearLayout>
+                                </com.google.android.material.card.MaterialCardView>
+
+                                <!-- Hash Dedup Switch -->
                                 <com.google.android.material.materialswitch.MaterialSwitch
                                     android:id="@+id/switchSkipDuplicates"
                                     android:layout_width="match_parent"
@@ -132,6 +307,7 @@
                                     android:layout_marginTop="8dp"
                                     android:checked="true"
                                     android:text="@string/switch_skip_duplicates"
+                                    android:textColor="@color/text_primary"
                                     android:textSize="13sp" />
                             </LinearLayout>
                         </com.google.android.material.card.MaterialCardView>
@@ -173,6 +349,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
                             android:visibility="gone"
+                            app:cardBackgroundColor="@color/card_bg"
                             app:cardCornerRadius="12dp"
                             app:cardElevation="0dp"
                             app:strokeWidth="1dp"
@@ -195,6 +372,7 @@
                                         android:layout_width="0dp"
                                         android:layout_height="wrap_content"
                                         android:layout_weight="1"
+                                        android:textColor="@color/text_primary"
                                         android:textSize="13sp"
                                         android:textStyle="bold" />
 
@@ -239,6 +417,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:text="Hàng đợi (0)"
+                                android:textColor="@color/text_primary"
                                 android:textSize="14sp"
                                 android:textStyle="bold" />
 
@@ -291,6 +470,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:background="@color/surface_bg"
                 android:paddingHorizontal="12dp"
                 android:paddingVertical="8dp">
 
@@ -309,6 +489,7 @@
             android:id="@+id/historyContainer"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:background="@color/surface_bg"
             android:orientation="vertical"
             android:visibility="gone">
 
@@ -326,6 +507,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="Đã lưu 0 bản ghi Hash"
+                    android:textColor="@color/text_primary"
                     android:textSize="14sp"
                     android:textStyle="bold" />
 
@@ -365,11 +547,17 @@
         </LinearLayout>
     </FrameLayout>
 
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/divider" />
+
     <!-- Bottom Navigation -->
     <com.google.android.material.bottomnavigation.BottomNavigationView
         android:id="@+id/bottomNav"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="@color/card_bg"
         app:menu="@menu/bottom_nav_menu" />
 
 </LinearLayout>

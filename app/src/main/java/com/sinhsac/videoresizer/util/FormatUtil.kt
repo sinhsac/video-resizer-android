@@ -45,16 +45,28 @@ object FormatUtil {
         return if (hash.length > 12) hash.substring(0, 12) else hash
     }
 
-    fun buildOutputFileName(sourceName: String, presetId: String, modeId: String): String {
+    fun formatTargetStorageIdForDisplay(storageId: String): String {
+        return when {
+            storageId.startsWith("px:") -> "${storageId.removePrefix("px:").replace("x", "×")} px"
+            storageId.startsWith("ratio:") -> storageId.removePrefix("ratio:").replace("x", ":")
+            else -> storageId
+        }
+    }
+
+    fun buildOutputFileName(sourceName: String, targetStorageId: String, modeId: String): String {
         val base = sourceName
             .substringBeforeLast('.')
             .replace(Regex("[^a-zA-Z0-9._\\- ]"), "_")
             .trim()
             .ifBlank { "video" }
             .take(60)
-        val safeRatio = presetId.replace(":", "x")
+        val safeTarget = targetStorageId
+            .removePrefix("px:")
+            .removePrefix("ratio:")
+            .replace(":", "x")
+            .replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
         val modeTag = modeId.lowercase(Locale.US)
-        val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        return "${base}_${safeRatio}_${modeTag}_${ts}.mp4"
+        val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+        return "${base}_${safeTarget}_${modeTag}_${ts}.mp4"
     }
 }

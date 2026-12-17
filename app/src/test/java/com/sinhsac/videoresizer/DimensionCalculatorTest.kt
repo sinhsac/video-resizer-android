@@ -2,8 +2,10 @@ package com.sinhsac.videoresizer
 
 import com.sinhsac.videoresizer.model.AspectRatioPreset
 import com.sinhsac.videoresizer.model.ResizeMode
+import com.sinhsac.videoresizer.model.TargetSpec
 import com.sinhsac.videoresizer.util.DimensionCalculator
 import com.sinhsac.videoresizer.util.FileHashUtil
+import com.sinhsac.videoresizer.util.FormatUtil
 import com.sinhsac.videoresizer.util.VideoSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -70,6 +72,40 @@ class DimensionCalculatorTest {
     }
 
     @Test
+    fun customPixelsRoundsToEvenAndRespectsEncoderBounds() {
+        val exact = DimensionCalculator.calculateForTarget(
+            displayWidth = 1080,
+            displayHeight = 1080,
+            targetSpec = TargetSpec.CustomPixels(1921, 1079),
+            mode = ResizeMode.STRETCH
+        )
+        assertEquals(0, exact.width % 2)
+        assertEquals(0, exact.height % 2)
+        assertEquals(VideoSize(1922, 1080), exact)
+
+        val clamped = DimensionCalculator.calculateForTarget(
+            displayWidth = 1080,
+            displayHeight = 1080,
+            targetSpec = TargetSpec.CustomPixels(3840, 2160),
+            mode = ResizeMode.STRETCH,
+            maxEncoderWidth = 1920,
+            maxEncoderHeight = 1080
+        )
+        assertEquals(VideoSize(1920, 1080), clamped)
+    }
+
+    @Test
+    fun customRatio16x10PreservesMaxHeight() {
+        val result = DimensionCalculator.calculateForTarget(
+            displayWidth = 1080,
+            displayHeight = 1080,
+            targetSpec = TargetSpec.CustomRatio(16, 10),
+            mode = ResizeMode.STRETCH
+        )
+        assertEquals(VideoSize(1728, 1080), result)
+    }
+
+    @Test
     fun clampsProportionallyToEncoderMaxLimits() {
         val result = DimensionCalculator.calculateMaxDimensions(
             displayWidth = 2160,
@@ -102,6 +138,13 @@ class DimensionCalculatorTest {
         assertTrue(result.height >= DimensionCalculator.MIN_DIMENSION)
         assertEquals(0, result.width % 2)
         assertEquals(0, result.height % 2)
+    }
+
+    @Test
+    fun formatTargetStorageIdForDisplayFormatsCustomAndPresets() {
+        assertEquals("16:9", FormatUtil.formatTargetStorageIdForDisplay("16:9"))
+        assertEquals("1920×1080 px", FormatUtil.formatTargetStorageIdForDisplay("px:1920x1080"))
+        assertEquals("16:10", FormatUtil.formatTargetStorageIdForDisplay("ratio:16x10"))
     }
 
     @Test
