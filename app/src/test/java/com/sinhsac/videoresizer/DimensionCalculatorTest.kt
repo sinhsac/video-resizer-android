@@ -5,6 +5,7 @@ import com.sinhsac.videoresizer.model.ResizeMode
 import com.sinhsac.videoresizer.model.TargetSpec
 import com.sinhsac.videoresizer.util.DimensionCalculator
 import com.sinhsac.videoresizer.util.FileHashUtil
+import com.sinhsac.videoresizer.util.FileSizeEstimator
 import com.sinhsac.videoresizer.util.FormatUtil
 import com.sinhsac.videoresizer.util.VideoSize
 import org.junit.Assert.assertEquals
@@ -22,6 +23,17 @@ class DimensionCalculatorTest {
             mode = ResizeMode.STRETCH
         )
         assertEquals(VideoSize(1920, 1080), result)
+    }
+
+    @Test
+    fun swapDimensionsConverts960x1080To1080x960() {
+        val result = DimensionCalculator.calculateForTarget(
+            displayWidth = 960,
+            displayHeight = 1080,
+            targetSpec = TargetSpec.SwapDimensions,
+            mode = ResizeMode.STRETCH
+        )
+        assertEquals(VideoSize(1080, 960), result)
     }
 
     @Test
@@ -74,14 +86,22 @@ class DimensionCalculatorTest {
     @Test
     fun customPixelsRoundsToEvenAndRespectsEncoderBounds() {
         val exact = DimensionCalculator.calculateForTarget(
+            displayWidth = 960,
+            displayHeight = 1080,
+            targetSpec = TargetSpec.CustomPixels(1080, 960),
+            mode = ResizeMode.STRETCH
+        )
+        assertEquals(VideoSize(1080, 960), exact)
+
+        val oddRounded = DimensionCalculator.calculateForTarget(
             displayWidth = 1080,
             displayHeight = 1080,
             targetSpec = TargetSpec.CustomPixels(1921, 1079),
             mode = ResizeMode.STRETCH
         )
-        assertEquals(0, exact.width % 2)
-        assertEquals(0, exact.height % 2)
-        assertEquals(VideoSize(1922, 1080), exact)
+        assertEquals(0, oddRounded.width % 2)
+        assertEquals(0, oddRounded.height % 2)
+        assertEquals(VideoSize(1922, 1080), oddRounded)
 
         val clamped = DimensionCalculator.calculateForTarget(
             displayWidth = 1080,
@@ -141,9 +161,49 @@ class DimensionCalculatorTest {
     }
 
     @Test
-    fun formatTargetStorageIdForDisplayFormatsCustomAndPresets() {
+    fun fileSizeEstimatorScalesReasonablyForSwapUpscaleAndDownscale() {
+        val srcBytes = 20L * 1024L * 1024L // 20 MB
+        val durationMs = 30_000L
+
+        val swapEst = FileSizeEstimator.estimate(
+            sourceSizeBytes = srcBytes,
+            sourceBitrateBps = 0,
+            durationMs = durationMs,
+            sourceWidth = 960,
+            sourceHeight = 1080,
+            targetWidth = 1080,
+            targetHeight = 960
+        )
+        assertTrue(swapEst.estimatedBytes in (srcBytes * 9 / 10)..(srcBytes * 11 / 10))
+
+        val upscaleEst = FileSizeEstimator.estimate(
+            sourceSizeBytes = srcBytes,
+            sourceBitrateBps = 0,
+            durationMs = durationMs,
+            sourceWidth = 1080,
+            sourceHeight = 1080,
+            targetWidth = 1920,
+            targetHeight = 1080
+        )
+        assertTrue(upscaleEst.estimatedBytes > swapEst.estimatedBytes)
+
+        val downscaleEst = FileSizeEstimator.estimate(
+            sourceSizeBytes = srcBytes,
+            sourceBitrateBps = 0,
+            durationMs = durationMs,
+            sourceWidth = 1920,
+            sourceHeight = 1080,
+            targetWidth = 960,
+            targetHeight = 540
+        )
+        assertTrue(downscaleEst.estimatedBytes < srcBytes)
+    }
+
+    @Test
+    fun formatTargetStorageIdForDisplayFormatsAllTypes() {
         assertEquals("16:9", FormatUtil.formatTargetStorageIdForDisplay("16:9"))
-        assertEquals("1920×1080 px", FormatUtil.formatTargetStorageIdForDisplay("px:1920x1080"))
+        assertEquals("Đảo Rộng↔Cao", FormatUtil.formatTargetStorageIdForDisplay("swap"))
+        assertEquals("1080×960 px", FormatUtil.formatTargetStorageIdForDisplay("px:1080x960"))
         assertEquals("16:10", FormatUtil.formatTargetStorageIdForDisplay("ratio:16x10"))
     }
 

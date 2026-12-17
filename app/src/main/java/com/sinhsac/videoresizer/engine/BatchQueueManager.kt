@@ -9,6 +9,7 @@ import com.sinhsac.videoresizer.model.TargetSpec
 import com.sinhsac.videoresizer.model.VideoQueueItem
 import com.sinhsac.videoresizer.util.AppPreferences
 import com.sinhsac.videoresizer.util.CodecCapabilitiesUtil
+import com.sinhsac.videoresizer.util.FileSizeEstimator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -125,19 +126,7 @@ object BatchQueueManager {
         _items.update { list ->
             list.map { item ->
                 if (item.status == QueueStatus.FAILED || item.status == QueueStatus.CANCELLED) {
-                    val target = CodecCapabilitiesUtil.calculateSafeTargetSize(
-                        item.sourceWidth,
-                        item.sourceHeight,
-                        spec,
-                        mode
-                    )
-                    item.copy(
-                        targetWidth = target.width,
-                        targetHeight = target.height,
-                        status = QueueStatus.PENDING,
-                        progressPercent = 0,
-                        statusMessage = null
-                    )
+                    recomputeItemEstimate(item, spec, mode)
                 } else {
                     item
                 }
@@ -173,23 +162,43 @@ object BatchQueueManager {
                     item.status == QueueStatus.CANCELLED ||
                     item.status == QueueStatus.SKIPPED
                 ) {
-                    val target = CodecCapabilitiesUtil.calculateSafeTargetSize(
-                        item.sourceWidth,
-                        item.sourceHeight,
-                        spec,
-                        mode
-                    )
-                    item.copy(
-                        targetWidth = target.width,
-                        targetHeight = target.height,
-                        status = QueueStatus.PENDING,
-                        progressPercent = 0,
-                        statusMessage = null
-                    )
+                    recomputeItemEstimate(item, spec, mode)
                 } else {
                     item
                 }
             }
         }
+    }
+
+    private fun recomputeItemEstimate(
+        item: VideoQueueItem,
+        spec: TargetSpec,
+        mode: ResizeMode
+    ): VideoQueueItem {
+        val target = CodecCapabilitiesUtil.calculateSafeTargetSize(
+            displayWidth = item.sourceWidth,
+            displayHeight = item.sourceHeight,
+            targetSpec = spec,
+            mode = mode
+        )
+        val estimate = FileSizeEstimator.estimate(
+            sourceSizeBytes = item.sizeBytes,
+            sourceBitrateBps = item.sourceBitrateBps,
+            durationMs = item.durationMs,
+            sourceWidth = item.sourceWidth,
+            sourceHeight = item.sourceHeight,
+            targetWidth = target.width,
+            targetHeight = target.height
+        )
+        return item.copy(
+            targetWidth = target.width,
+            targetHeight = target.height,
+            targetVideoBitrateBps = estimate.targetVideoBitrateBps,
+            estimatedOutputBytes = estimate.estimatedBytes,
+            actualOutputBytes = null,
+            status = QueueStatus.PENDING,
+            progressPercent = 0,
+            statusMessage = null
+        )
     }
 }

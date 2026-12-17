@@ -13,7 +13,7 @@ object AppPreferences {
     private const val KEY_OUTPUT_TREE_URI = "output_tree_uri"
     private const val KEY_OUTPUT_FOLDER_LABEL = "output_folder_label"
 
-    private const val KEY_TARGET_TYPE = "target_type" // PRESET | CUSTOM_PIXELS | CUSTOM_RATIO
+    private const val KEY_TARGET_TYPE = "target_type" // PRESET | SWAP | CUSTOM_PIXELS | CUSTOM_RATIO
     private const val KEY_PRESET_ID = "preset_id"
     private const val KEY_CUSTOM_PX_W = "custom_px_w"
     private const val KEY_CUSTOM_PX_H = "custom_px_h"
@@ -24,6 +24,7 @@ object AppPreferences {
     private const val KEY_SKIP_DUPLICATES = "skip_duplicates"
 
     private const val TYPE_PRESET = "PRESET"
+    private const val TYPE_SWAP = "SWAP"
     private const val TYPE_CUSTOM_PIXELS = "CUSTOM_PIXELS"
     private const val TYPE_CUSTOM_RATIO = "CUSTOM_RATIO"
 
@@ -56,6 +57,9 @@ object AppPreferences {
                     putString(KEY_TARGET_TYPE, TYPE_PRESET)
                     putString(KEY_PRESET_ID, spec.preset.id)
                 }
+                is TargetSpec.SwapDimensions -> {
+                    putString(KEY_TARGET_TYPE, TYPE_SWAP)
+                }
                 is TargetSpec.CustomPixels -> {
                     putString(KEY_TARGET_TYPE, TYPE_CUSTOM_PIXELS)
                     putInt(KEY_CUSTOM_PX_W, spec.width)
@@ -74,13 +78,14 @@ object AppPreferences {
     fun getTargetSpec(context: Context): TargetSpec {
         val p = prefs(context)
         return when (p.getString(KEY_TARGET_TYPE, TYPE_PRESET)) {
+            TYPE_SWAP -> TargetSpec.SwapDimensions
             TYPE_CUSTOM_PIXELS -> TargetSpec.CustomPixels(
-                width = p.getInt(KEY_CUSTOM_PX_W, 1920).coerceIn(64, 3840),
-                height = p.getInt(KEY_CUSTOM_PX_H, 1080).coerceIn(64, 3840)
+                width = p.getInt(KEY_CUSTOM_PX_W, 1080).coerceIn(64, 3840),
+                height = p.getInt(KEY_CUSTOM_PX_H, 960).coerceIn(64, 3840)
             )
             TYPE_CUSTOM_RATIO -> TargetSpec.CustomRatio(
                 widthRatio = p.getInt(KEY_CUSTOM_RATIO_W, 16).coerceIn(1, 100),
-                heightRatio = p.getInt(KEY_CUSTOM_RATIO_H, 9).coerceIn(1, 100)
+                heightRatio = p.getInt(KEY_CUSTOM_RATIO_H, 10).coerceIn(1, 100)
             )
             else -> TargetSpec.Preset(
                 AspectRatioPreset.fromId(p.getString(KEY_PRESET_ID, AspectRatioPreset.RATIO_16_9.id))
@@ -91,8 +96,8 @@ object AppPreferences {
     fun getLastCustomPixels(context: Context): Pair<Int, Int> {
         val p = prefs(context)
         return Pair(
-            p.getInt(KEY_CUSTOM_PX_W, 1920).coerceIn(64, 3840),
-            p.getInt(KEY_CUSTOM_PX_H, 1080).coerceIn(64, 3840)
+            p.getInt(KEY_CUSTOM_PX_W, 1080).coerceIn(64, 3840),
+            p.getInt(KEY_CUSTOM_PX_H, 960).coerceIn(64, 3840)
         )
     }
 

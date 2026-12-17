@@ -47,10 +47,19 @@ class QueueAdapter(
             val ctx = binding.root.context
             binding.tvFileName.text = item.fileName
             binding.tvResolutionInfo.text =
-                "${item.sourceWidth}×${item.sourceHeight}  →  ${item.targetWidth}×${item.targetHeight}"
+                "${item.sourceWidth}×${item.sourceHeight}  →  ${item.targetWidth}×${item.targetHeight} px"
+
+            val srcSizeStr = FormatUtil.formatFileSize(item.sizeBytes)
+            val sizeSummary = when {
+                item.actualOutputBytes != null && item.actualOutputBytes > 0L ->
+                    "$srcSizeStr → ${FormatUtil.formatFileSize(item.actualOutputBytes)}"
+                item.estimatedOutputBytes > 0L ->
+                    "$srcSizeStr → ~${FormatUtil.formatFileSize(item.estimatedOutputBytes)}"
+                else -> srcSizeStr
+            }
 
             val metaParts = buildList {
-                add(FormatUtil.formatFileSize(item.sizeBytes))
+                add(sizeSummary)
                 if (item.durationMs > 0L) add(FormatUtil.formatDuration(item.durationMs))
                 if (!item.sourceHash.isNullOrBlank()) {
                     add("SHA-256: ${FormatUtil.shortHash(item.sourceHash)}")

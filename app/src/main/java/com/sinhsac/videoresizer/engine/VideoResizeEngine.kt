@@ -18,6 +18,7 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.VideoEncoderSettings
 import com.sinhsac.videoresizer.model.ResizeMode
 import com.sinhsac.videoresizer.util.DimensionCalculator
 import com.sinhsac.videoresizer.util.VideoSize
@@ -33,7 +34,8 @@ import kotlin.coroutines.resumeWithException
 data class ResizeResult(
     val outputFile: File,
     val finalWidth: Int,
-    val finalHeight: Int
+    val finalHeight: Int,
+    val actualOutputBytes: Long
 )
 
 class VideoResizeEngine(private val context: Context) {
@@ -54,6 +56,7 @@ class VideoResizeEngine(private val context: Context) {
         targetWidth: Int,
         targetHeight: Int,
         resizeMode: ResizeMode,
+        targetVideoBitrateBps: Int = 0,
         onProgress: (Int) -> Unit
     ): ResizeResult {
         val attempts = buildAttemptSizes(VideoSize(targetWidth, targetHeight))
@@ -66,23 +69,33 @@ class VideoResizeEngine(private val context: Context) {
                 }
                 outputFile.parentFile?.mkdirs()
 
+                // Only request explicit bitrate on first attempt; on fallback let codec pick freely
+                val requestedBitrate = if (index == 0 && targetVideoBitrateBps > 0) {
+                    targetVideoBitrateBps
+                } else {
+                    0
+                }
+
                 runSingleTransform(
                     sourceUri = sourceUri,
                     outputPath = outputFile.absolutePath,
                     width = size.width,
                     height = size.height,
                     resizeMode = resizeMode,
+                    requestedBitrateBps = requestedBitrate,
                     onProgress = onProgress
                 )
 
-                if (!outputFile.exists() || outputFile.length() <= 0L) {
+                val actualBytes = outputFile.length()
+                if (!outputFile.exists() || actualBytes <= 0L) {
                     throw IllegalStateException("File đầu ra rỗng sau khi xử lý")
                 }
 
                 return ResizeResult(
                     outputFile = outputFile,
                     finalWidth = size.width,
-                    finalHeight = size.height
+                    finalHeight = size.height,
+                    actualOutputBytes = actualBytes
                 )
             } catch (ce: CancellationException) {
                 if (outputFile.exists()) outputFile.delete()
@@ -95,7 +108,6 @@ class VideoResizeEngine(private val context: Context) {
                     t
                 )
                 if (outputFile.exists()) outputFile.delete()
-                // Only retry with lower resolution if there are remaining fallback sizes
             }
         }
 
@@ -121,6 +133,7 @@ class VideoResizeEngine(private val context: Context) {
         width: Int,
         height: Int,
         resizeMode: ResizeMode,
+        requestedBitrateBps: Int,
         onProgress: (Int) -> Unit
     ) = withContext(Dispatchers.Main.immediate) {
         suspendCancellableCoroutine<Unit> { continuation ->
@@ -152,9 +165,17 @@ class VideoResizeEngine(private val context: Context) {
                     .setEffects(effects)
                     .build()
 
-                val encoderFactory = DefaultEncoderFactory.Builder(context)
+                val encoderFactoryBuilder = DefaultEncoderFactory.Builder(context)
                     .setEnableFallback(true)
-                    .build()
+
+                if (requestedBitrateBps > 0) {
+                    val videoSettings = VideoEncoderSettings.Builder()
+                        .setBitrate(requestedBitrateBps)
+                        .build()
+                    encoderFactoryBuilder.setRequestedVideoEncoderSettings(videoSettings)
+                }
+
+                val encoderFactory = encoderFactoryBuilder.build()
 
                 val listener = object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {

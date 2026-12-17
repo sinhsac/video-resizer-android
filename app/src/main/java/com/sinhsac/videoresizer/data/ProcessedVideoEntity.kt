@@ -28,6 +28,7 @@ data class ProcessedVideoEntity(
     val targetHeight: Int,
     val outputFileName: String,
     val outputUri: String,
+    val outputSizeBytes: Long = 0L,
     val durationMs: Long,
     val processedAt: Long = System.currentTimeMillis()
 )

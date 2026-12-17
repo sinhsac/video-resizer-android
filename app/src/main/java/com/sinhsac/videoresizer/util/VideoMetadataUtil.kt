@@ -12,6 +12,7 @@ import java.io.File
 data class VideoMeta(
     val fileName: String,
     val sizeBytes: Long,
+    val bitrateBps: Int,
     val displayWidth: Int,
     val displayHeight: Int,
     val rotationDegrees: Int,
@@ -55,6 +56,7 @@ object VideoMetadataUtil {
         var rawH = 0
         var rotation = 0
         var durationMs = 0L
+        var bitrateBps = 0
         var hasVideo = false
 
         val retriever = MediaMetadataRetriever()
@@ -68,6 +70,8 @@ object VideoMetadataUtil {
                 ?.toIntOrNull() ?: 0
             durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toLongOrNull() ?: 0L
+            bitrateBps = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
+                ?.toIntOrNull() ?: 0
             val hasVideoTrack = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO)
             hasVideo = (rawW > 0 && rawH > 0) || hasVideoTrack.equals("yes", ignoreCase = true)
         } catch (t: Throwable) {
@@ -84,6 +88,7 @@ object VideoMetadataUtil {
         VideoMeta(
             fileName = fileName,
             sizeBytes = sizeBytes,
+            bitrateBps = bitrateBps,
             displayWidth = display.width,
             displayHeight = display.height,
             rotationDegrees = rotation,
@@ -109,6 +114,40 @@ object VideoMetadataUtil {
             } ?: false
         } catch (_: Throwable) {
             false
+        }
+    }
+
+    /**
+     * Reads exact byte size of an existing output URI (content:// or file://), or 0 if unavailable.
+     */
+    suspend fun getUriFileSize(context: Context, uriString: String?): Long = withContext(Dispatchers.IO) {
+        if (uriString.isNullOrBlank()) return@withContext 0L
+        try {
+            val uri = Uri.parse(uriString)
+            if (uri.scheme == "file") {
+                val path = uri.path ?: return@withContext 0L
+                return@withContext File(path).length().coerceAtLeast(0L)
+            }
+            context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.SIZE),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (idx >= 0 && !cursor.isNull(idx)) {
+                        val size = cursor.getLong(idx)
+                        if (size > 0L) return@withContext size
+                    }
+                }
+            }
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+                afd.length.coerceAtLeast(0L)
+            } ?: 0L
+        } catch (_: Throwable) {
+            0L
         }
     }
 }

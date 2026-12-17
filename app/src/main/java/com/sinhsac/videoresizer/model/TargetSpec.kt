@@ -3,8 +3,9 @@ package com.sinhsac.videoresizer.model
 /**
  * Represents the destination sizing configuration chosen by the user:
  * - [Preset]: popular aspect ratio preset (e.g. 16:9), keeping maximum resolution.
+ * - [SwapDimensions]: swaps source width and height per video (e.g. 960x1080 -> 1080x960).
  * - [CustomRatio]: user-entered aspect ratio (e.g. 16:10), keeping maximum resolution.
- * - [CustomPixels]: user-entered exact target pixel dimensions (e.g. 1920 x 1080).
+ * - [CustomPixels]: user-entered exact target pixel dimensions (e.g. 1080 x 960).
  */
 sealed class TargetSpec {
     abstract val storageId: String
@@ -15,6 +16,13 @@ sealed class TargetSpec {
         override val storageId: String get() = preset.id
         override val shortLabel: String get() = preset.displayLabel
         override val description: String get() = preset.description
+    }
+
+    data object SwapDimensions : TargetSpec() {
+        override val storageId: String get() = "swap"
+        override val shortLabel: String get() = "Đảo Rộng↔Cao"
+        override val description: String
+            get() = "Đảo chiều Rộng ↔ Cao của từng video (VD: 960×1080 → 1080×960)"
     }
 
     data class CustomRatio(
@@ -38,10 +46,5 @@ sealed class TargetSpec {
         override val shortLabel: String get() = "${width}×${height} px"
         override val description: String
             get() = "Kích thước tự nhập cố định ${width} × ${height} px"
-    }
-
-    companion object {
-        const val OPTION_CUSTOM_PIXELS = "CUSTOM_PIXELS"
-        const val OPTION_CUSTOM_RATIO = "CUSTOM_RATIO"
     }
 }

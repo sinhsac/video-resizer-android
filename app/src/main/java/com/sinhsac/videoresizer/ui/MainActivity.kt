@@ -35,6 +35,8 @@ import com.sinhsac.videoresizer.model.VideoQueueItem
 import com.sinhsac.videoresizer.service.VideoResizeService
 import com.sinhsac.videoresizer.util.AppPreferences
 import com.sinhsac.videoresizer.util.CodecCapabilitiesUtil
+import com.sinhsac.videoresizer.util.FileSizeEstimator
+import com.sinhsac.videoresizer.util.FormatUtil
 import com.sinhsac.videoresizer.util.OutputStorageUtil
 import com.sinhsac.videoresizer.util.VideoMetadataUtil
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +54,7 @@ class MainActivity : AppCompatActivity() {
 
     private enum class SizeOptionKind {
         PRESET,
+        SWAP_DIMENSIONS,
         CUSTOM_PIXELS,
         CUSTOM_RATIO
     }
@@ -79,6 +82,12 @@ class MainActivity : AppCompatActivity() {
                     )
                 )
             }
+            add(
+                SizeDropdownOption(
+                    label = "Đảo chiều Rộng ↔ Cao (VD: 960×1080 → 1080×960)",
+                    kind = SizeOptionKind.SWAP_DIMENSIONS
+                )
+            )
             add(
                 SizeDropdownOption(
                     label = "Tự nhập kích thước (Rộng × Cao px)",
@@ -166,6 +175,16 @@ class MainActivity : AppCompatActivity() {
         binding.etCustomWidth.doAfterTextChanged { textWatcher() }
         binding.etCustomHeight.doAfterTextChanged { textWatcher() }
 
+        binding.btnSwapCustomInputs.setOnClickListener {
+            val wText = binding.etCustomWidth.text?.toString().orEmpty()
+            val hText = binding.etCustomHeight.text?.toString().orEmpty()
+            isUpdatingCustomFields = true
+            binding.etCustomWidth.setText(hText)
+            binding.etCustomHeight.setText(wText)
+            isUpdatingCustomFields = false
+            validateAndApplyCustomInput()
+        }
+
         // Restore initial persisted TargetSpec into dropdown & custom fields
         syncUiFromTargetSpec(BatchQueueManager.targetSpec.value)
     }
@@ -180,12 +199,17 @@ class MainActivity : AppCompatActivity() {
                 isCustomInputValid = true
                 BatchQueueManager.setTargetSpec(applicationContext, TargetSpec.Preset(preset))
             }
+            SizeOptionKind.SWAP_DIMENSIONS -> {
+                binding.customSizeContainer.visibility = View.GONE
+                binding.tvCustomSizeError.visibility = View.GONE
+                isCustomInputValid = true
+                BatchQueueManager.setTargetSpec(applicationContext, TargetSpec.SwapDimensions)
+            }
             SizeOptionKind.CUSTOM_PIXELS -> {
                 val (savedW, savedH) = AppPreferences.getLastCustomPixels(applicationContext)
                 showCustomInputs(
                     widthHint = "Chiều rộng (px)",
                     heightHint = "Chiều cao (px)",
-                    separator = "×",
                     initialW = savedW,
                     initialH = savedH
                 )
@@ -200,7 +224,6 @@ class MainActivity : AppCompatActivity() {
                 showCustomInputs(
                     widthHint = "Tỷ lệ ngang",
                     heightHint = "Tỷ lệ dọc",
-                    separator = ":",
                     initialW = savedW,
                     initialH = savedH
                 )
@@ -217,14 +240,12 @@ class MainActivity : AppCompatActivity() {
     private fun showCustomInputs(
         widthHint: String,
         heightHint: String,
-        separator: String,
         initialW: Int,
         initialH: Int
     ) {
         binding.customSizeContainer.visibility = View.VISIBLE
         binding.tilCustomWidth.hint = widthHint
         binding.tilCustomHeight.hint = heightHint
-        binding.tvCustomSeparator.text = separator
         binding.tvCustomSizeError.visibility = View.GONE
 
         isUpdatingCustomFields = true
@@ -242,12 +263,18 @@ class MainActivity : AppCompatActivity() {
                 isCustomInputValid = true
                 sizeOptions.firstOrNull { it.preset == spec.preset } ?: sizeOptions.first()
             }
+            is TargetSpec.SwapDimensions -> {
+                activeOptionKind = SizeOptionKind.SWAP_DIMENSIONS
+                binding.customSizeContainer.visibility = View.GONE
+                binding.tvCustomSizeError.visibility = View.GONE
+                isCustomInputValid = true
+                sizeOptions.first { it.kind == SizeOptionKind.SWAP_DIMENSIONS }
+            }
             is TargetSpec.CustomPixels -> {
                 activeOptionKind = SizeOptionKind.CUSTOM_PIXELS
                 showCustomInputs(
                     widthHint = "Chiều rộng (px)",
                     heightHint = "Chiều cao (px)",
-                    separator = "×",
                     initialW = spec.width,
                     initialH = spec.height
                 )
@@ -259,7 +286,6 @@ class MainActivity : AppCompatActivity() {
                 showCustomInputs(
                     widthHint = "Tỷ lệ ngang",
                     heightHint = "Tỷ lệ dọc",
-                    separator = ":",
                     initialW = spec.widthRatio,
                     initialH = spec.heightRatio
                 )
@@ -301,7 +327,7 @@ class MainActivity : AppCompatActivity() {
                     BatchQueueManager.setTargetSpec(applicationContext, TargetSpec.CustomRatio(w, h))
                 }
             }
-            SizeOptionKind.PRESET -> {
+            SizeOptionKind.PRESET, SizeOptionKind.SWAP_DIMENSIONS -> {
                 isCustomInputValid = true
                 binding.tvCustomSizeError.visibility = View.GONE
             }
@@ -478,7 +504,7 @@ class MainActivity : AppCompatActivity() {
                 launch {
                     BatchQueueManager.items.collect { items ->
                         queueAdapter.submitList(items)
-                        binding.tvQueueHeader.text = "Hàng đợi (${items.size})"
+                        binding.tvQueueHeader.text = buildQueueHeaderText(items)
                         binding.tvEmptyQueue.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
                         val running = BatchQueueManager.progress.value.isRunning
                         binding.btnClearQueue.visibility =
@@ -507,6 +533,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun buildQueueHeaderText(items: List<VideoQueueItem>): String {
+        if (items.isEmpty()) return "Hàng đợi (0)"
+        val allHaveActual = items.all { it.actualOutputBytes != null && it.actualOutputBytes > 0L }
+        val totalOutputBytes = items.sumOf { item ->
+            item.actualOutputBytes?.takeIf { it > 0L } ?: item.estimatedOutputBytes
+        }
+        return if (totalOutputBytes > 0L) {
+            val prefix = if (allHaveActual) "Đầu ra" else "Dự kiến"
+            val tilde = if (allHaveActual) "" else "~"
+            "Hàng đợi (${items.size}) • $prefix $tilde${FormatUtil.formatFileSize(totalOutputBytes)}"
+        } else {
+            "Hàng đợi (${items.size})"
+        }
+    }
+
     private fun renderOutputFolder(label: String?, uri: String?) {
         val hasCustom = !uri.isNullOrBlank()
         binding.tvOutputFolderPath.text = if (hasCustom) {
@@ -523,7 +564,6 @@ class MainActivity : AppCompatActivity() {
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             contentResolver.takePersistableUriPermission(treeUri, flags)
         } catch (_: Throwable) {
-            // Some SAF providers may not support persistable permissions; still verify writability below
         }
 
         if (!OutputStorageUtil.isTreeWritable(applicationContext, treeUri.toString())) {
@@ -608,6 +648,7 @@ class MainActivity : AppCompatActivity() {
         binding.tilCustomHeight.isEnabled = enabled
         binding.etCustomWidth.isEnabled = enabled
         binding.etCustomHeight.isEnabled = enabled
+        binding.btnSwapCustomInputs.isEnabled = enabled
         binding.btnChooseOutputFolder.isEnabled = enabled
         binding.btnResetOutputFolder.isEnabled = enabled
         for (i in 0 until binding.chipGroupResizeMode.childCount) {
@@ -648,18 +689,30 @@ class MainActivity : AppCompatActivity() {
                             targetSpec = targetSpec,
                             mode = mode
                         )
+                        val estimate = FileSizeEstimator.estimate(
+                            sourceSizeBytes = meta.sizeBytes,
+                            sourceBitrateBps = meta.bitrateBps,
+                            durationMs = meta.durationMs,
+                            sourceWidth = meta.displayWidth,
+                            sourceHeight = meta.displayHeight,
+                            targetWidth = target.width,
+                            targetHeight = target.height
+                        )
 
                         result.add(
                             VideoQueueItem(
                                 sourceUri = uri,
                                 fileName = meta.fileName,
                                 sizeBytes = meta.sizeBytes,
+                                sourceBitrateBps = meta.bitrateBps,
                                 sourceWidth = meta.displayWidth,
                                 sourceHeight = meta.displayHeight,
                                 rotationDegrees = meta.rotationDegrees,
                                 durationMs = meta.durationMs,
                                 targetWidth = target.width,
-                                targetHeight = target.height
+                                targetHeight = target.height,
+                                targetVideoBitrateBps = estimate.targetVideoBitrateBps,
+                                estimatedOutputBytes = estimate.estimatedBytes
                             )
                         )
                     }

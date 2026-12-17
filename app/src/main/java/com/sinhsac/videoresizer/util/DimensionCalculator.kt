@@ -52,9 +52,9 @@ object DimensionCalculator {
     )
 
     /**
-     * Computes target (width, height) for a [TargetSpec] (preset aspect ratio, custom ratio,
-     * or custom exact pixel dimensions), staying strictly within hardware encoder bounds
-     * and even-pixel alignment required by H.264/HEVC codecs.
+     * Computes target (width, height) for a [TargetSpec] (preset aspect ratio, swap width/height,
+     * custom ratio, or custom exact pixel dimensions), staying strictly within hardware encoder
+     * bounds and even-pixel alignment required by H.264/HEVC codecs.
      */
     fun calculateForTarget(
         displayWidth: Int,
@@ -69,6 +69,9 @@ object DimensionCalculator {
         val safeMaxW = floorToMultiple(maxEncoderWidth.coerceAtLeast(64), safeAlignment)
         val safeMaxH = floorToMultiple(maxEncoderHeight.coerceAtLeast(64), safeAlignment)
 
+        val srcW = if (displayWidth > 0) displayWidth else 1080
+        val srcH = if (displayHeight > 0) displayHeight else 1080
+
         var rawW: Double
         var rawH: Double
 
@@ -77,6 +80,11 @@ object DimensionCalculator {
                 rawW = targetSpec.width.coerceAtLeast(MIN_DIMENSION).toDouble()
                 rawH = targetSpec.height.coerceAtLeast(MIN_DIMENSION).toDouble()
             }
+            is TargetSpec.SwapDimensions -> {
+                // Swap width and height directly: e.g. 960x1080 -> 1080x960
+                rawW = srcH.toDouble()
+                rawH = srcW.toDouble()
+            }
             is TargetSpec.Preset, is TargetSpec.CustomRatio -> {
                 val targetRatio = when (targetSpec) {
                     is TargetSpec.Preset -> targetSpec.preset.ratio
@@ -84,8 +92,6 @@ object DimensionCalculator {
                     else -> 16.0 / 9.0
                 }
 
-                val srcW = if (displayWidth > 0) displayWidth else 1080
-                val srcH = if (displayHeight > 0) displayHeight else 1080
                 val srcRatio = srcW.toDouble() / srcH.toDouble()
 
                 when (mode) {

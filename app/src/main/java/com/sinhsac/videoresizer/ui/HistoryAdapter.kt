@@ -39,8 +39,14 @@ class HistoryAdapter(
             binding.tvHistoryResolution.text =
                 "${record.sourceWidth}×${record.sourceHeight} → ${record.targetWidth}×${record.targetHeight} ($targetLabel • $modeLabel)"
             binding.tvHistoryHash.text = "SHA-256: ${record.sourceHash.take(24)}..."
+
+            val sizeText = if (record.outputSizeBytes > 0L) {
+                "${FormatUtil.formatFileSize(record.sourceSizeBytes)} → ${FormatUtil.formatFileSize(record.outputSizeBytes)}"
+            } else {
+                FormatUtil.formatFileSize(record.sourceSizeBytes)
+            }
             binding.tvHistoryMeta.text =
-                "${record.outputFileName} • ${FormatUtil.formatTimestamp(record.processedAt)}"
+                "$sizeText • ${record.outputFileName} • ${FormatUtil.formatTimestamp(record.processedAt)}"
 
             binding.btnHistoryPlay.setOnClickListener { onPlayClick(record) }
             binding.btnHistoryDelete.setOnClickListener { onDeleteClick(record) }

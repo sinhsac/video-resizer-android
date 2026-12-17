@@ -47,6 +47,7 @@ object FormatUtil {
 
     fun formatTargetStorageIdForDisplay(storageId: String): String {
         return when {
+            storageId == "swap" -> "Đảo Rộng↔Cao"
             storageId.startsWith("px:") -> "${storageId.removePrefix("px:").replace("x", "×")} px"
             storageId.startsWith("ratio:") -> storageId.removePrefix("ratio:").replace("x", ":")
             else -> storageId

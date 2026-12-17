@@ -24,6 +24,7 @@ import com.sinhsac.videoresizer.model.QueueStatus
 import com.sinhsac.videoresizer.ui.MainActivity
 import com.sinhsac.videoresizer.util.CodecCapabilitiesUtil
 import com.sinhsac.videoresizer.util.FileHashUtil
+import com.sinhsac.videoresizer.util.FileSizeEstimator
 import com.sinhsac.videoresizer.util.FormatUtil
 import com.sinhsac.videoresizer.util.OutputStorageUtil
 import com.sinhsac.videoresizer.util.VideoMetadataUtil
@@ -206,8 +207,19 @@ class VideoResizeService : LifecycleService() {
                                 )
                                 if (outputStillExists) {
                                     skipped++
+                                    val existingSize = if (existing.outputSizeBytes > 0L) {
+                                        existing.outputSizeBytes
+                                    } else {
+                                        VideoMetadataUtil.getUriFileSize(
+                                            applicationContext,
+                                            existing.outputUri
+                                        )
+                                    }
                                     BatchQueueManager.updateItem(item.id) {
                                         it.copy(
+                                            targetWidth = existing.targetWidth,
+                                            targetHeight = existing.targetHeight,
+                                            actualOutputBytes = existingSize.takeIf { s -> s > 0L },
                                             status = QueueStatus.SKIPPED,
                                             progressPercent = 100,
                                             outputUri = existing.outputUri,
@@ -228,18 +240,29 @@ class VideoResizeService : LifecycleService() {
                             throw IllegalStateException("Bộ nhớ máy không đủ dung lượng trống để xuất video")
                         }
 
-                        // Step 4: Compute safe target resolution
+                        // Step 4: Compute safe target resolution & estimate
                         val safeTarget = CodecCapabilitiesUtil.calculateSafeTargetSize(
                             displayWidth = item.sourceWidth,
                             displayHeight = item.sourceHeight,
                             targetSpec = targetSpec,
                             mode = mode
                         )
+                        val estimate = FileSizeEstimator.estimate(
+                            sourceSizeBytes = item.sizeBytes,
+                            sourceBitrateBps = item.sourceBitrateBps,
+                            durationMs = item.durationMs,
+                            sourceWidth = item.sourceWidth,
+                            sourceHeight = item.sourceHeight,
+                            targetWidth = safeTarget.width,
+                            targetHeight = safeTarget.height
+                        )
 
                         BatchQueueManager.updateItem(item.id) {
                             it.copy(
                                 targetWidth = safeTarget.width,
                                 targetHeight = safeTarget.height,
+                                targetVideoBitrateBps = estimate.targetVideoBitrateBps,
+                                estimatedOutputBytes = estimate.estimatedBytes,
                                 status = QueueStatus.PROCESSING,
                                 progressPercent = 0,
                                 statusMessage = "Đang resize ${safeTarget.width}×${safeTarget.height}..."
@@ -258,6 +281,7 @@ class VideoResizeService : LifecycleService() {
                             targetWidth = safeTarget.width,
                             targetHeight = safeTarget.height,
                             resizeMode = mode,
+                            targetVideoBitrateBps = estimate.targetVideoBitrateBps,
                             onProgress = { pct ->
                                 BatchQueueManager.updateItem(item.id) {
                                     it.copy(
@@ -294,7 +318,7 @@ class VideoResizeService : LifecycleService() {
                             customFolderLabel = customOutputLabel
                         )
 
-                        // Step 6: Persist SHA-256 + metadata to Room DB
+                        // Step 6: Persist SHA-256 + metadata + exact output size to Room DB
                         dao.upsert(
                             ProcessedVideoEntity(
                                 sourceHash = hash,
@@ -308,6 +332,7 @@ class VideoResizeService : LifecycleService() {
                                 targetHeight = resizeResult.finalHeight,
                                 outputFileName = saved.displayName,
                                 outputUri = saved.uriString,
+                                outputSizeBytes = resizeResult.actualOutputBytes,
                                 durationMs = item.durationMs,
                                 processedAt = System.currentTimeMillis()
                             )
@@ -323,6 +348,7 @@ class VideoResizeService : LifecycleService() {
                             it.copy(
                                 targetWidth = resizeResult.finalWidth,
                                 targetHeight = resizeResult.finalHeight,
+                                actualOutputBytes = resizeResult.actualOutputBytes,
                                 status = QueueStatus.DONE,
                                 progressPercent = 100,
                                 outputUri = saved.uriString,
