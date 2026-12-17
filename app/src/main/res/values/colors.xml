@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="primary">#2563EB</color>
+    <color name="primary_dark">#1E3A8A</color>
+    <color name="on_primary">#FFFFFF</color>
+    <color name="surface_bg">#F8FAFC</color>
+    <color name="card_bg">#FFFFFF</color>
+    <color name="text_primary">#0F172A</color>
+    <color name="text_secondary">#475569</color>
+    <color name="divider">#E2E8F0</color>
+
+    <color name="status_pending">#64748B</color>
+    <color name="status_processing">#D97706</color>
+    <color name="status_done">#059669</color>
+    <color name="status_skipped">#0284C7</color>
+    <color name="status_failed">#DC2626</color>
+</resources>
